@@ -1,3 +1,4 @@
+import {createScreenLock} from './wake-lock.js'
 import {award,logo,heart,bird,note} from './art.js'
 import {sky,menuBird,paint} from './sky.js'
 import {clamp,geometry,newFlight,flap,advance,noteName} from './flight.js'
@@ -8,6 +9,12 @@ const el=id=>document.getElementById(id)
 const canvas=el('scene'),ctx=canvas.getContext('2d')
 const dialog=el('dialog'),pitchLabel=el('pitchHud').querySelector('span')
 const scene=el('game')
+const syncScreen=createScreenLock(navigator.wakeLock, held=>{
+  el('pause').title=held?'暫停遊戲（螢幕保持開啟中）':'暫停遊戲'
+})
+function updateScreen() {
+  void syncScreen(state,document.visibilityState==='visible')
+}
 function get(key) {try{return localStorage.getItem('pitchwing.'+key)}catch{return null}}
 function save(key,value) {try{localStorage.setItem('pitchwing.'+key,value)}catch{}}
 function copyIcon(icon) {
@@ -50,6 +57,7 @@ function hud() {
 }
 function change(next) {
   state=next
+  updateScreen()
   needsDraw=true
   clearInterval(micTimer)
   const listening=['calibrate','practice'].includes(next)||
@@ -307,10 +315,11 @@ scene.addEventListener('pointerdown',e=>{
 })
 addEventListener('keydown',keyboard)
 document.addEventListener('visibilitychange',()=>{
-  if(!document.hidden)return
+  if(!document.hidden)return updateScreen()
   if(['calibrate','practice','connecting'].includes(state))home()
   else pause()
 })
+addEventListener('focus',updateScreen)
 addEventListener('pagehide',home)
 addEventListener('resize',resize)
 logo(el('logo'))
