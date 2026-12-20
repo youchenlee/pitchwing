@@ -1,5 +1,7 @@
 # Pitchwing｜哼唱飛行
 
+[直接玩 Pitchwing](https://youchenlee.github.io/pitchwing/)
+
 用哼唱控制小鳥的高度，穿越石柱、收集音符。遊戲以原生 JavaScript、Canvas 和 Web Audio API 製作，無須安裝套件或建置。
 
 ## 玩法
@@ -33,4 +35,4 @@ node --test tests/flight.mjs
 
 ## 部署
 
-GitHub Pages 以 `main` 分支的 `/docs` 目錄作為網站來源。程式與圖片使用相對路徑，能直接部署在專案的子路徑下。
+遊戲原始碼位於 `main` 分支的 `docs/`，測試位於 `tests/`。GitHub Pages 從 `gh-pages` 分支的根目錄發布。更新遊戲時，將 `docs/` 內的所有檔案（含 `.nojekyll`）同步至該分支的根目錄。
