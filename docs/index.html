@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#3523a9">
+  <title>Pitchwing｜哼唱飛行</title>
+  <meta name="description" content="用哼唱的高低控制小鳥，穿越山谷石柱，收集音符，串起自己的旋律。也能用觸控或空白鍵飛行。">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="mic" viewBox="0 0 24 24"><path d="M10 1h5v2h2v10h-2v2h-5v-2H8V3h2ZM4 9h2v5h2v2h2v1h5v-1h2v-2h2V9h2v6h-2v2h-2v2h-3v2h4v2H7v-2h4v-2H8v-2H6v-2H4Z"/></symbol>
+    <symbol id="pad" viewBox="0 0 28 24"><path fill-rule="evenodd" d="M5 4h18v2h2v3h1v4h1v7h-2v2h-4v-2h-2v-2H9v2H7v2H3v-2H1v-7h1V9h1V6h2Zm2 4v2H5v3h2v2h3v-2h2v-3h-2V8Zm9 3v3h3v-3Zm4-3v3h3V8Z"/></symbol>
+    <symbol id="speaker" viewBox="0 0 24 24"><path d="M2 9h5V7h2V5h2V3h3v18h-3v-2H9v-2H7v-2H2ZM16 8h2v2h1v4h-1v2h-2ZM19 5h2v2h1v2h1v6h-1v2h-1v2h-2v-3h1V8h-1Z"/></symbol>
+    <symbol id="silent" viewBox="0 0 24 24"><path d="M2 9h5V7h2V5h2V3h3v18h-3v-2H9v-2H7v-2H2ZM16 8h2v2h1v1h1v-1h1V8h2v3h-1v2h1v3h-2v-2h-1v-1h-1v1h-1v2h-2v-3h1v-2h-1Z"/></symbol>
+    <symbol id="question" viewBox="0 0 24 24"><path d="M7 2h10v2h2v2h1v5h-2v2h-3v2h-1v2h-4v-4h2v-2h3V9h1V6h-2V5h-4v1H8v3H4V6h1V4h2Zm3 17h4v4h-4Z"/></symbol>
+    <symbol id="bars" viewBox="0 0 24 24"><path d="M5 4h5v16H5ZM14 4h5v16h-5Z"/></symbol>
+    <symbol id="x" viewBox="0 0 24 24"><path d="m4 4 16 16M4 20 20 4" fill="none" stroke="currentColor" stroke-width="3"/></symbol>
+  </svg>
+  <main id="game">
+    <canvas id="scene" aria-label="穿越石柱，收集音符"></canvas>
+    <header>
+      <div id="best" class="hud"><span data-art="award"></span>最佳紀錄 <strong id="record">0</strong></div>
+      <div id="lives" class="hud" hidden aria-label="剩餘生命"></div>
+      <div id="scorebar" hidden><strong id="points">0</strong><div id="chain" hidden></div></div>
+      <div class="tools">
+        <button id="audio" class="hud square" aria-label="關閉音效"><svg><use href="#speaker"/></svg></button>
+        <button id="help" class="hud square" aria-label="玩法說明"><svg><use href="#question"/></svg></button>
+        <button id="pause" class="hud square" aria-label="暫停" hidden><svg><use href="#bars"/></svg></button>
+      </div>
+    </header>
+    <section id="home">
+      <h1><canvas id="logo" aria-label="Pitchwing">Pitchwing</canvas></h1>
+      <div id="directions"><span>哼高音上升</span><i></i><span>哼低音下降</span></div>
+      <div id="play">
+        <button class="primary" id="voice"><svg><use href="#mic"/></svg>開始哼唱</button>
+        <button class="secondary" id="touch"><svg><use href="#pad"/></svg>觸控 / 鍵盤</button>
+      </div>
+    </section>
+    <div id="pitchHud" class="hud" hidden><svg><use href="#mic"/></svg><span></span></div>
+    <div id="tip" hidden><strong>點一下起飛</strong><span>點畫面或按空白鍵拍翅</span></div>
+    <div id="count" hidden></div>
+    <dialog id="dialog" aria-labelledby="panelTitle">
+      <button class="square" aria-label="關閉" id="close"><svg><use href="#x"/></svg></button>
+      <h2 id="panelTitle"></h2>
+      <div id="content"></div>
+      <div id="actions"></div>
+    </dialog>
+  </main>
+  <script type="module" src="game.js"></script>
+</body>
+</html>

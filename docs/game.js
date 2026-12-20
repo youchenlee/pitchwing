@@ -1,0 +1,323 @@
+import {award,logo,heart,bird,note} from './art.js'
+import {sky,menuBird,paint} from './sky.js'
+import {clamp,geometry,newFlight,flap,advance,noteName} from './flight.js'
+import {course,clearEffects,burst,popup} from './course.js'
+import {unlock,setSound,sound,micOn,micOff,micEnabled,readMic,input,calibrator} from './audio.js'
+
+const el=id=>document.getElementById(id)
+const canvas=el('scene'),ctx=canvas.getContext('2d')
+const dialog=el('dialog'),pitchLabel=el('pitchHud').querySelector('span')
+const scene=el('game')
+function get(key) {try{return localStorage.getItem('pitchwing.'+key)}catch{return null}}
+function save(key,value) {try{localStorage.setItem('pitchwing.'+key,value)}catch{}}
+function copyIcon(icon) {
+  const c=icon.cloneNode()
+  c.getContext('2d').drawImage(icon,0,0)
+  return c
+}
+const show=(id,visible)=>{el(id).hidden=!visible}
+function write(node,message) {if(node.textContent!==message)node.textContent=message}
+const svg=id=>'<svg aria-hidden="true"><use href="#'+id+'"/></svg>'
+
+let width,height,geo
+let state='home', flight=null, center=0, sample, count=0, previewAt=0, lastFrame=0
+let needsDraw=true, micTimer=0
+let practiceY=.5, previousBest=0, best=Number(get('best'))||0
+let soundOn=get('sound')!=='off'
+function resize() {
+  needsDraw=true
+  width=canvas.width=scene.clientWidth
+  height=canvas.height=scene.clientHeight
+  ctx.imageSmoothingEnabled=false
+  geo=geometry(width/height)
+}
+function soundUI() {
+  setSound(soundOn)
+  el('audio').innerHTML=svg(soundOn?'speaker':'silent')
+  el('audio').setAttribute('aria-label',soundOn?'關閉音效':'開啟音效')
+}
+function hud() {
+  if(!flight) return
+  el('lives').setAttribute('aria-label','剩下 '+flight.lives+' 顆心')
+  ;[...el('lives').children].forEach((life,i)=>life.classList.toggle('lost',i>=flight.lives))
+  write(el('points'),String(flight.score))
+  write(el('chain'),flight.chain+' 連擊')
+  show('chain',flight.chain>=2)
+  if(flight.score>best){
+    best=flight.score
+    save('best',String(best))
+  }
+}
+function change(next) {
+  state=next
+  needsDraw=true
+  clearInterval(micTimer)
+  const listening=['calibrate','practice'].includes(next)||
+    (flight?.mode==='voice'&&['count','play'].includes(next))
+  if(listening)micTimer=setInterval(()=>samplePitch(performance.now()/1000),30)
+  const flying=Boolean(flight)
+  const home=state==='home'||state==='help'
+  show('home',home)
+  show('help',home)
+  show('best',!flying)
+  show('lives',flying)
+  show('scorebar',flying)
+  show('pause',flying)
+  show('tip',state==='ready')
+  show('count',state==='count')
+  show('pitchHud',flying&&flight.mode==='voice'&&state!=='over')
+  scene.classList.toggle('active',flying)
+  write(el('record'),String(best))
+  if(dialog.open)dialog.close()
+  if(['play','ready','count'].includes(next))document.activeElement?.blur()
+}
+function panel(title,content,actions,close=home) {
+  write(el('panelTitle'),title)
+  el('content').innerHTML=content
+  el('actions').replaceChildren()
+  actions.forEach(([text,fn,primary],i)=>{
+    const btn=document.createElement('button')
+    btn.innerHTML=text
+    btn.className=(primary??(i===0))?'primary':'secondary'
+    btn.onclick=fn
+    el('actions').append(btn)
+  })
+  el('close').onclick=close
+  dialog.oncancel=event=>{event.preventDefault();close()}
+  if(!dialog.open) dialog.showModal()
+  dialog.scrollTop=0
+  el('actions').firstElementChild?.focus({preventScroll:true})
+}
+function home() {
+  flight=null
+  micOff()
+  change('home')
+  document.activeElement?.blur()
+}
+function help() {
+  change('help')
+  const lines=[
+    [svg('mic'),'哼唱飛行','用舒服的音高哼一秒。哼高音上升，低音下降，換氣時會緩緩往下飛。'],
+    [svg('pad'),'觸控或鍵盤','點畫面或按空白鍵拍翅，放開就會下降。按 P 或 Esc 暫停。'],
+    ['<span id="helpNote"></span>','穿過石柱，收集音符','穿過一對石柱得 1 分，同時吃到音符則得 3 分。撞到石柱會失去一顆心。'],
+    ['<span id="helpHeart"></span>','連擊補心','每連續收集 5 個音符，補一顆心。滿心時額外得 5 分。']
+  ]
+  panel('玩法說明',lines.map(([img,title,body])=>'<div class="help-line"><span>'+img+'</span><div><strong>'+title+'</strong>'+body+'</div></div>').join(''),[['知道了',home]])
+  el('helpNote').append(copyIcon(note))
+  el('helpHeart').append(copyIcon(heart))
+}
+
+function micProblem(error) {
+  micOff()
+  if(flight?.lives>0) return lostMic()
+  change('problem')
+  let body='請用手機或電腦的瀏覽器直接開啟遊戲，並允許使用麥克風。'
+  if(error?.name==='NotFoundError')body='找不到麥克風。請確認麥克風已連接，或改用觸控和鍵盤飛行。'
+  if(error?.name==='NotReadableError')body='麥克風目前無法使用。請關閉正在使用麥克風的應用程式後再試。'
+  if(error?.name==='NotAllowedError')body='請在瀏覽器的網站設定中允許麥克風，再試一次。若在應用程式內開啟，請改用系統瀏覽器。'
+  panel('麥克風未啟用',body,[[svg('pad')+'觸控 / 鍵盤',touch],['重新連線',()=>connect()]])
+}
+function lostMic(){
+  change('lost')
+  panel('麥克風已中斷','遊戲已暫停，可以接著目前的進度繼續飛行。',[
+    ['重新連線',()=>connect(resume)],
+    ['改用觸控 / 鍵盤',()=>{flight.mode='touch';flight.v=0;resume()}],
+    ['回主畫面',home]
+  ])
+}
+async function connect(next=calibrate) {
+  change('connecting')
+  panel('開啟麥克風','<p>請允許瀏覽器使用麥克風。</p><small>聲音只在裝置上即時處理，不錄音、不上傳。</small>',[['改用觸控 / 鍵盤',touch,false]])
+  try {
+    const ok=await micOn(micProblem)
+    if(ok&&state==='connecting') next()
+  } catch(error) {
+    if(state==='connecting')micProblem(error)
+  }
+}
+const meter='<div id="meter"><i></i></div><div id="readout"></div>'
+function calibrate() {
+  micEnabled(true)
+  sample=calibrator()
+  change('calibrate')
+  panel('找出你的音高','<p>用舒服的音高，持續哼一聲「嗯」<br>約一秒，直到下方進度條填滿。</p>'+meter+'<small>聲音只在裝置上分析，不錄音、不上傳。</small>',
+    [['改用觸控 / 鍵盤',touch,false]])
+  write(el('readout'),'等你開始哼唱')
+  el('actions').firstElementChild.blur()
+}
+function practice() {
+  change('practice')
+  practiceY=.5
+  panel('試飛練習','<p>哼高音上升，哼低音下降。<br>換氣時，小鳥會慢慢降落。</p>'+
+    '<div id="try"><canvas width="320" height="144" id="demo"></canvas><span>高音</span><span>低音</span></div>'+
+    '<div id="readout">試著哼一段旋律</div><small>基準音 '+noteName(center)+' · '+Math.round(center)+' Hz</small>',
+    [['開始飛行',()=>start('voice')],['重新校準',calibrate]])
+  el('demo').getContext('2d').imageSmoothingEnabled=false
+}
+function demo(t,dt) {
+  const g=el('demo').getContext('2d')
+  const goal=input(t,center)??Math.min(.88,practiceY+.02)
+  practiceY+=(goal-practiceY)*(1-Math.exp(-dt*10))
+  g.clearRect(0,0,320,144)
+  g.fillStyle='#ffefb0ab'
+  for(let x=0;x<320;x+=14)g.fillRect(x,71,7,2)
+  paint(g,bird(t),156,clamp(144*practiceY,21,123),58)
+}
+function samplePitch(t) {
+  const hz=readMic(t)
+  if(hz===undefined)return
+  if(state==='calibrate') {
+    const {progress,center:base}=sample(t,hz)
+    el('meter').firstElementChild.style.width=(100*progress)+'%'
+    write(el('readout'),hz?'正在校準 · '+Math.round(hz)+' Hz':'請持續哼唱')
+    if(base){center=base;practice()}
+    return
+  }
+  if(t-previewAt<.09)return
+  previewAt=t
+  if(state==='practice') {
+    write(el('readout'),hz?noteName(hz)+' · '+Math.round(hz)+' Hz':'試著哼一段旋律')
+    return
+  }
+  if(hz) write(pitchLabel,noteName(hz)+' · '+Math.round(hz)+' Hz')
+  else if(input(t,center)==null)write(pitchLabel,'哼唱控制高度')
+}
+
+function touch(){
+  micOff()
+  start('touch')
+}
+function start(mode) {
+  unlock()
+  previousBest=best
+  flight=newFlight(mode)
+  clearEffects()
+  hud()
+  document.activeElement?.blur()
+  if(mode==='touch'){
+    change('ready')
+    sound('start')
+  }else resume()
+}
+function pause() {
+  if(!['play','count','ready'].includes(state))return
+  const ready=state==='ready'
+  if(flight.mode==='voice')micEnabled(false)
+  change('pause')
+  const go=()=>{if(ready)change('ready');else resume()}
+  const controls=[['繼續飛行',go]]
+  if(flight.mode==='voice')controls.push(['改用觸控 / 鍵盤',()=>{micOff();flight.mode='touch';flight.v=0;resume()}])
+  controls.push(['回主畫面',home])
+  panel('飛行暫停','目前得分 <b>'+flight.score+'</b>　收集音符 <b>'+flight.notes+'</b>',controls,go)
+}
+function resume() {
+  unlock()
+  if(flight.mode==='voice') {
+    micEnabled(true)
+    write(pitchLabel,'哼唱控制高度')
+  }
+  count=2.25
+  change('count')
+  write(el('count'),'3')
+}
+function over() {
+  const voice=flight.mode==='voice'
+  micOff()
+  change('over')
+  sound('end')
+  const result='<div class="summary"><div class="result">'+flight.score+'</div>最佳紀錄　'+best+'</div>'
+  const info=[['穿過石柱',flight.passed],['收集音符',flight.notes],['最高連擊',flight.peak]]
+  const stats='<div class="stats">'+info.map(([label,n])=>'<span>'+label+'<b>'+n+'</b></span>').join('')+'</div>'
+  const retry=()=>{flight=null;voice?connect(()=>start('voice')):touch()}
+  const buttons=[['再飛一次',retry]]
+  if(voice)buttons.push(['重新校準',()=>{flight=null;connect()}])
+  buttons.push(['回主畫面',home])
+  panel(flight.score>previousBest?'打破紀錄！':'飛行結束',result+stats,buttons)
+}
+function gameEvent(type,gate) {
+  if(type==='catch'||type==='hit')burst(flight.y,geo,type)
+  if(type!=='catch')popup(flight.y,type)
+  sound(type==='heal'?'bonus':type,flight.notes)
+  hud()
+}
+function press() {
+  if(!flight||flight.mode!=='touch')return
+  if(state==='ready')change('play')
+  if(state!=='play')return
+  flap(flight)
+  sound('flap')
+}
+function keyboard(e) {
+  if(e.repeat||e.metaKey||e.ctrlKey||e.altKey)return
+  if(dialog.open) {
+    if(e.code==='KeyP'&&state==='pause')el('close').click()
+    return
+  }
+  if(e.code==='Escape'||e.code==='KeyP')return pause()
+  if(!['Space','ArrowUp'].includes(e.code))return
+  if(e.target.closest('button')&&(!flight||e.target.matches(':focus-visible')))return
+  e.preventDefault()
+  if(state==='home')touch()
+  press()
+}
+function step(t,dt) {
+  if(state==='practice')demo(t,dt)
+  if(state==='count'){
+    count-=dt
+    write(el('count'),String(Math.ceil(count/.75)))
+    if(count<=0)change('play')
+  }
+  if(state!=='play')return
+  const target=flight.mode==='voice'?input(t,center):null
+  let remaining=dt
+  while(remaining>0) {
+    const step=Math.min(remaining,1/120)
+    advance(flight,geo,step,target,gameEvent)
+    remaining-=step
+  }
+  if(flight.lives===0)over()
+}
+function frame(ms) {
+  const t=ms*.001,dt=clamp(t-lastFrame,0,.068)
+  lastFrame=t
+  step(t,dt)
+  if(needsDraw||!dialog.open) {
+    needsDraw=false
+    sky(ctx,width,height,t)
+    if(!flight)menuBird(ctx,width,height,t)
+    else course(ctx,flight,geo,state==='play'?flight.elapsed:t,state==='play'?dt:0,state==='ready',flight.mode==='voice'?input(t,center):null)
+  }
+  requestAnimationFrame(frame)
+}
+
+el('voice').onclick=()=>connect()
+el('touch').onclick=touch
+el('help').onclick=help
+el('pause').onclick=pause
+el('audio').onclick=()=>{
+  soundOn=!soundOn
+  save('sound',soundOn?'on':'off')
+  soundUI()
+  if(soundOn){unlock();sound('on')}
+  el('audio').blur()
+}
+scene.addEventListener('pointerdown',e=>{
+  if(e.target.closest('button,dialog')||e.button!==0||!e.isPrimary)return
+  press()
+})
+addEventListener('keydown',keyboard)
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden)return
+  if(['calibrate','practice','connecting'].includes(state))home()
+  else pause()
+})
+addEventListener('pagehide',home)
+addEventListener('resize',resize)
+logo(el('logo'))
+el('best').querySelector('[data-art]').append(award)
+el('lives').append(...Array.from({length:3},()=>copyIcon(heart)))
+document.querySelector('link[rel=icon]').href=bird(0).toDataURL()
+resize()
+soundUI()
+home()
+requestAnimationFrame(frame)
