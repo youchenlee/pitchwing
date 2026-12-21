@@ -1,10 +1,11 @@
-import {createListener} from './heymie.js'
+import {createListener} from './heymie.js?v=localcall2'
+import {createCallMatcher,frameSeconds} from './call-match.js?v=localcall2'
 import {createScreenLock} from './wake-lock.js'
 import {award,logo,heart,bird,note} from './art.js'
 import {sky,menuBird,paint} from './sky.js'
 import {clamp,geometry,newFlight,flap,advance,noteName} from './flight.js?v=heymie1'
 import {course,clearEffects,burst,popup} from './course.js'
-import {unlock,setSound,sound,micOn,micOff,micEnabled,readMic,input,calibrator} from './audio.js'
+import {unlock,setSound,sound,micOn,micOff,micFrames,micEnabled,readMic,input,calibrator} from './audio.js?v=localcall2'
 
 const el=id=>document.getElementById(id)
 const canvas=el('scene'),ctx=canvas.getContext('2d')
@@ -35,6 +36,8 @@ let soundOn=get('sound')!=='off'
 const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition
 const listener=createListener(Recognition,{status:listenStatus,calls:heard,fail:heymieError})
 let listening=false, callUntil=0, callsLeft=0
+let matcher=null, framesTimer=0, messageUntil=0
+let lastAudioFrame=0, lastSignal=0
 const isCallMode=()=>flight?.mode==='heymie'
 const inCallGame=()=>isCallMode()&&['ready','play'].includes(state)
 function resize() {
@@ -82,6 +85,7 @@ function change(next) {
   show('count',state==='count')
   show('pitchHud',inCallGame()||(flying&&flight.mode==='voice'&&state!=='over'))
   if(next==='ready') {
+    show('resetCall',false)
     write(el('tip').querySelector('strong'),isCallMode()?'說「嘿咩」起飛':'點一下起飛')
     write(el('tip').querySelector('span'),isCallMode()?'每說一次，拍翅一下':'點畫面或按空白鍵拍翅')
   }
@@ -108,6 +112,7 @@ function panel(title,content,actions,close=home) {
   el('actions').firstElementChild?.focus({preventScroll:true})
 }
 function home() {
+  matcher=null
   flight=null
   micOff()
   change('home')
@@ -117,7 +122,7 @@ function help() {
   change('help')
   const lines=[
     [svg('mic'),'哼唱飛行','用舒服的音高哼一秒。哼高音上升，低音下降，換氣時會緩緩往下飛。'],
-    [svg('call'),'嘿咩模式','說「嘿咩」拍翅一次，停下來就緩緩下降。點畫面和空白鍵不會拍翅。'],
+    [svg('call'),'嘿咩模式','先說一次「嘿咩」校準，等畫面提示再說一次起飛。之後每說一次就拍翅一下。'],
     [svg('pad'),'觸控或鍵盤','點畫面或按空白鍵拍翅，放開就會下降。按 P 或 Esc 暫停。'],
     ['<span id="helpNote"></span>','穿過石柱，收集音符','穿過一對石柱得 1 分，同時吃到音符則得 3 分。撞到石柱會失去一顆心。'],
     ['<span id="helpHeart"></span>','連擊補心','每連續收集 5 個音符，補一顆心。滿心時額外得 5 分。']
@@ -128,55 +133,112 @@ function help() {
 }
 
 function heymieMenu() {
-  if(!Recognition)return heymieError('unsupported')
   change('heymieIntro')
+  const actions=[[svg('mic')+'開始聆聽',startLocal]]
+  if(Recognition)actions.push(['改用瀏覽器語音辨識',browserMenu])
   panel('嘿咩模式','<div class="call-phrase">'+svg('call')+'嘿咩！</div>'+
-    '<p>說出「嘿咩」，小鳥就往上拍一下。<br>想飛高一點，就再說一次。</p>'+
-    '<small>這個模式使用瀏覽器的語音辨識，聲音可能會送至瀏覽器的服務商處理。</small>',
-    [[svg('mic')+'開始聆聽',()=>start('heymie')],['回主畫面',home]])
+    '<p>先說一次「嘿咩」，停一下。<br>看到提示再說一次，小鳥就會起飛。</p>'+
+    '<small>在裝置上比對你的發音，不上傳聲音。<br>每說一次拍翅一下，停下來就會下降。</small>',actions)
+}
+
+function browserMenu() {
+  panel('瀏覽器語音辨識','<p>直接說「嘿咩」起飛，免校準。</p>'+
+    '<small>瀏覽器可能將語音送到服務商處理。辨識失敗時，畫面會短暫顯示聽到的文字。</small>',
+    [[svg('mic')+'開始辨識',()=>{matcher=null;start('heymie')}],['返回',heymieMenu]],heymieMenu)
 }
 
 function stopListening() {
+  clearInterval(framesTimer)
   listener.stop()
   listening=false
-  callsLeft=callUntil=0
+  messageUntil=callsLeft=callUntil=0
+  show('levels',false)
   show('callout',false)
   el('pitchHud').classList.remove('heard')
 }
 
-function listenStatus(status) {
+function listenStatus(status,text='') {
   if(!inCallGame())return
-  listening=status==='listening'
-  write(pitchLabel,listening?'聆聽中 · 嘿咩':'啟動語音辨識中…')
+  listening=status!=='starting'
+  if(status==='miss') {
+    messageUntil=performance.now()+1900
+    const msg=text?'聽成「'+Array.from(text).slice(0,8).join('')+'」':'再說一次「嘿咩」'
+    write(pitchLabel,msg)
+    return
+  }
+  if(status!=='hearing'&&performance.now()<messageUntil)return
+  const labels={starting:'啟動語音辨識中…',hearing:'聽到聲音了',listening:'聆聽中 · 嘿咩',quiet:'沒收到聲音，請靠近麥克風'}
+  write(pitchLabel,labels[status])
+}
+
+function startLocal() {
+  matcher=createCallMatcher()
+  reconnectCall()
+}
+function reconnectCall() {
+  if(!flight?.lives)flight=null
+  connect(()=>flight?listenForTakeoff():start('heymie'),true)
+}
+function callPrompt() {
+  const repeat=matcher.ready
+  const tip=el('tip')
+  write(tip.querySelector('strong'),repeat?'再說「嘿咩」起飛':'先說一次「嘿咩」')
+  write(tip.querySelector('span'),repeat?'每說一次，拍翅一下':'說完停一下，讓小鳥記住你的發音')
+  show('resetCall',repeat)
+}
+
+function localFrame(samples) {
+  if(!inCallGame()||document.hidden)return
+  const {level,active,event}=matcher.push(samples)
+  lastAudioFrame=performance.now()
+  if(active)lastSignal=lastAudioFrame
+  const volume=clamp(1+Math.log10(Math.max(.0001,level))*.34,0,1)
+  el('levels').style.setProperty('--volume',Math.round(100*volume)+'%')
+  if(event==='hit')return heard(1)
+  if(event==='learned') {
+    messageUntil=0
+    callPrompt()
+  }
+  if(event==='miss')return listenStatus('miss')
+  if(lastAudioFrame-lastSignal>5000)return listenStatus('quiet')
+  listenStatus(active?'hearing':'listening')
 }
 
 function listenForTakeoff() {
   unlock()
   change('ready')
-  listenStatus('starting')
-  listener.start()
+  if(!matcher) {
+    listenStatus('starting')
+    return listener.start()
+  }
+  micEnabled(true)
+  matcher.reset()
+  callPrompt()
+  show('levels',true)
+  lastSignal=lastAudioFrame=performance.now()
+  listenStatus('listening')
+  framesTimer=setInterval(micFrames(frameSeconds,localFrame),20)
 }
 
 function heymieError(reason) {
   const messages={
-    unsupported:'這個瀏覽器沒有語音辨識功能。請用支援語音辨識的瀏覽器開啟遊戲。',
     'language-not-supported':'這個裝置目前無法辨識台灣華語。',
     'not-allowed':'請在瀏覽器的網站設定中允許使用麥克風和語音辨識。',
     'service-not-allowed':'瀏覽器已停用語音辨識服務。',
-    'audio-capture':'無法使用麥克風。請確認已連接麥克風，並關閉其他正在收音的程式。',
-    network:'語音辨識服務連線失敗。請檢查網路後再試。'
+    'audio-capture':'無法使用麥克風。請確認麥克風已連接，並關閉其他正在收音的程式。',
+    network:'語音辨識服務連線失敗。',
+    timeout:'等不到瀏覽器的回應。'
   }
-  const unavailable=['unsupported','language-not-supported','service-not-allowed'].includes(reason)
   change('speechError')
-  const buttons=unavailable?[['開始哼唱',()=>{flight=null;connect()}]]:[['重新聆聽',listenForTakeoff]]
-  buttons.push([svg('pad')+'觸控 / 鍵盤',touch],['回主畫面',home])
-  panel(unavailable?'無法使用嘿咩模式':'語音辨識中斷',
-    messages[reason]||'語音辨識已停止。請重新啟用麥克風。',buttons)
+  const buttons=[['改用本機比對',startLocal],['重新辨識',listenForTakeoff],['回主畫面',home]]
+  panel('語音辨識中斷','<p>'+(messages[reason]||'語音辨識已停止。')+'</p>'+
+    '<small>改用本機比對後，先說一次「嘿咩」校準，再說一次起飛。</small>',buttons)
 }
 
 function heard(count) {
   if(!inCallGame()||document.hidden)return
-  listening=true
+  messageUntil=0
+  listenStatus('listening')
   if(state==='ready')change('play')
   callsLeft+=count
   if(flight.flapTime<=0)callFlap()
@@ -201,7 +263,7 @@ function updateCallout() {
   bubble.style.top=(flight.y+(below?1:-1)*geo.size*.58)*height+'px'
 }
 
-function micProblem(error) {
+function micProblem(error,speech=false) {
   micOff()
   if(flight?.lives>0) return lostMic()
   change('problem')
@@ -209,24 +271,25 @@ function micProblem(error) {
   if(error?.name==='NotFoundError')body='找不到麥克風。請確認麥克風已連接，或改用觸控和鍵盤飛行。'
   if(error?.name==='NotReadableError')body='麥克風目前無法使用。請關閉正在使用麥克風的應用程式後再試。'
   if(error?.name==='NotAllowedError')body='請在瀏覽器的網站設定中允許麥克風，再試一次。若在應用程式內開啟，請改用系統瀏覽器。'
-  panel('麥克風未啟用',body,[[svg('pad')+'觸控 / 鍵盤',touch],['重新連線',()=>connect()]])
+  const retry=speech?reconnectCall:()=>connect()
+  panel('麥克風未啟用',body,[['重新連線',retry],[svg('pad')+'觸控 / 鍵盤',touch]])
 }
 function lostMic(){
   change('lost')
   panel('麥克風已中斷','遊戲已暫停，可以接著目前的進度繼續飛行。',[
-    ['重新連線',()=>connect(resume)],
+    ['重新連線',isCallMode()?reconnectCall:()=>connect(resume)],
     ['改用觸控 / 鍵盤',()=>{flight.mode='touch';flight.v=0;resume()}],
     ['回主畫面',home]
   ])
 }
-async function connect(next=calibrate) {
+async function connect(next=calibrate,speech=false) {
   change('connecting')
   panel('開啟麥克風','<p>請允許瀏覽器使用麥克風。</p><small>聲音只在裝置上即時處理，不錄音、不上傳。</small>',[['改用觸控 / 鍵盤',touch,false]])
   try {
-    const ok=await micOn(micProblem)
+    const ok=await micOn(()=>micProblem(null,speech),speech)
     if(ok&&state==='connecting') next()
   } catch(error) {
-    if(state==='connecting')micProblem(error)
+    if(state==='connecting')micProblem(error,speech)
   }
 }
 const meter='<div id="meter"><i></i></div><div id="readout"></div>'
@@ -297,7 +360,7 @@ function start(mode) {
 function pause() {
   if(!['play','count','ready'].includes(state))return
   const ready=state==='ready'
-  if(flight.mode==='voice')micEnabled(false)
+  if(flight.mode==='voice'||(isCallMode()&&matcher))micEnabled(false)
   change('pause')
   const go=()=>{
     if(isCallMode())return listenForTakeoff()
@@ -305,6 +368,7 @@ function pause() {
     else resume()
   }
   const controls=[['繼續飛行',go]]
+  if(isCallMode()&&matcher)controls.push(['重新校準',startLocal])
   if(flight.mode!=='touch')controls.push(['改用觸控 / 鍵盤',()=>{
     micOff()
     flight.mode='touch'
@@ -333,7 +397,7 @@ function over() {
   const info=[['穿過石柱',flight.passed],['收集音符',flight.notes],['最高連擊',flight.peak]]
   const stats='<div class="stats">'+info.map(([label,n])=>'<span>'+label+'<b>'+n+'</b></span>').join('')+'</div>'
   const retry=()=>{
-    if(isCallMode())return start('heymie')
+    if(isCallMode())return matcher?reconnectCall():start('heymie')
     flight=null
     if(voice)connect(()=>start('voice'))
     else touch()
@@ -370,6 +434,11 @@ function keyboard(e) {
   press()
 }
 function step(t,dt) {
+  if(matcher&&inCallGame()&&t*1000-lastAudioFrame>2500)return micProblem(null,true)
+  if(messageUntil&&t*1000>=messageUntil) {
+    messageUntil=0
+    listenStatus(listening?'listening':'starting')
+  }
   if(state==='practice')demo(t,dt)
   if(state==='count'){
     count-=dt
@@ -404,6 +473,12 @@ function frame(ms) {
 
 el('voice').onclick=()=>connect()
 el('heymie').onclick=heymieMenu
+el('resetCall').onclick=()=>{
+  matcher=createCallMatcher()
+  messageUntil=0
+  lastSignal=performance.now()
+  callPrompt()
+}
 el('touch').onclick=touch
 el('help').onclick=help
 el('pause').onclick=pause

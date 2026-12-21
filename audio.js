@@ -48,23 +48,43 @@ export function micEnabled(enabled) {
   stream?.getAudioTracks().forEach(track=>{track.enabled=enabled})
   resetVoice()
 }
-export async function micOn(lost) {
+export async function micOn(lost, speech=false) {
   micOff()
   unlock()
   if(!context||!navigator.mediaDevices?.getUserMedia)throw new Error('unavailable')
   const id=request
   const live=await navigator.mediaDevices.getUserMedia({
-    audio:{echoCancellation:true,noiseSuppression:false,autoGainControl:false,channelCount:1}, video:false
+    audio:{echoCancellation:true,noiseSuppression:speech,autoGainControl:speech,channelCount:1}, video:false
   })
   if(id!==request){stop(live);return false}
   stream=live
   stream.getAudioTracks()[0].addEventListener('ended',()=>{if(id===request)lost()})
   source=context.createMediaStreamSource(stream)
   analyser=context.createAnalyser()
-  analyser.fftSize=context.sampleRate>52000?4096:2048
+  analyser.fftSize=speech?8192:(context.sampleRate>52000?4096:2048)
   samples=new Float32Array(analyser.fftSize)
   source.connect(analyser)
   return true
+}
+
+// Read disjoint frames from the analyser's rolling history. The audio clock
+// keeps syllables the same length even when rendering slows on a phone.
+export function micFrames(seconds,receive) {
+  const rate=context.sampleRate
+  const stride=Math.round(rate*seconds)
+  const clock=()=>Math.round(context.currentTime*rate)
+  let cursor=clock()
+  return () => {
+    const now=clock()
+    if(!analyser||now-cursor<stride)return
+    analyser.getFloatTimeDomainData(samples)
+    cursor=Math.max(cursor,now-samples.length)
+    while(now-cursor>=stride) {
+      const i=samples.length-(now-cursor)
+      receive(samples.subarray(i,i+stride))
+      cursor+=stride
+    }
+  }
 }
 let readAt=0,lastVoiced=-1,history=[],freq=0
 export function resetVoice() {
