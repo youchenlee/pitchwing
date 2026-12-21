@@ -1,9 +1,9 @@
 import {createListener} from './heymie.js?v=localcall2'
-import {createCallMatcher,frameSeconds} from './call-match.js?v=localcall2'
+import {createCallMatcher,frameSeconds} from './call-match.js?v=flap3'
 import {createScreenLock} from './wake-lock.js'
 import {award,logo,heart,bird,note} from './art.js'
 import {sky,menuBird,paint} from './sky.js'
-import {clamp,geometry,newFlight,flap,advance,noteName} from './flight.js?v=heymie1'
+import {clamp,geometry,newFlight,flap,advance,callMoving,endPractice,noteName} from './flight.js?v=flap3'
 import {course,clearEffects,burst,popup} from './course.js'
 import {unlock,setSound,sound,micOn,micOff,micFrames,micEnabled,readMic,input,calibrator} from './audio.js?v=localcall2'
 
@@ -122,7 +122,7 @@ function help() {
   change('help')
   const lines=[
     [svg('mic'),'哼唱飛行','用舒服的音高哼一秒。哼高音上升，低音下降，換氣時會緩緩往下飛。'],
-    [svg('call'),'嘿咩模式','先說一次「嘿咩」校準，等畫面提示再說一次起飛。之後每說一次就拍翅一下。'],
+    [svg('call'),'嘿咩模式','第一聲「嘿咩」讓小鳥試飛，第二聲就出發。之後每說一次就拍翅一下。'],
     [svg('pad'),'觸控或鍵盤','點畫面或按空白鍵拍翅，放開就會下降。按 P 或 Esc 暫停。'],
     ['<span id="helpNote"></span>','穿過石柱，收集音符','穿過一對石柱得 1 分，同時吃到音符則得 3 分。撞到石柱會失去一顆心。'],
     ['<span id="helpHeart"></span>','連擊補心','每連續收集 5 個音符，補一顆心。滿心時額外得 5 分。']
@@ -137,7 +137,7 @@ function heymieMenu() {
   const actions=[[svg('mic')+'開始聆聽',startLocal]]
   if(Recognition)actions.push(['改用瀏覽器語音辨識',browserMenu])
   panel('嘿咩模式','<div class="call-phrase">'+svg('call')+'嘿咩！</div>'+
-    '<p>先說一次「嘿咩」，停一下。<br>看到提示再說一次，小鳥就會起飛。</p>'+
+    '<p>第一聲「嘿咩」原地試飛，<br>第二聲出發。每聲之間稍微停一下。</p>'+
     '<small>在裝置上比對你的發音，不上傳聲音。<br>每說一次拍翅一下，停下來就會下降。</small>',actions)
 }
 
@@ -148,6 +148,7 @@ function browserMenu() {
 }
 
 function stopListening() {
+  endPractice(flight)
   clearInterval(framesTimer)
   listener.stop()
   listening=false
@@ -162,12 +163,13 @@ function listenStatus(status,text='') {
   listening=status!=='starting'
   if(status==='miss') {
     messageUntil=performance.now()+1900
-    const msg=text?'聽成「'+Array.from(text).slice(0,8).join('')+'」':'再說一次「嘿咩」'
+    const msg=text?'聽成「'+Array.from(text).slice(0,8).join('')+'」':'沒認出「嘿咩」'
     write(pitchLabel,msg)
     return
   }
   if(status!=='hearing'&&performance.now()<messageUntil)return
-  const labels={starting:'啟動語音辨識中…',hearing:'聽到聲音了',listening:'聆聽中 · 嘿咩',quiet:'沒收到聲音，請靠近麥克風'}
+  const idle=flight.calls?'已拍翅 '+flight.calls+' 次':'聆聽中 · 嘿咩'
+  const labels={starting:'啟動語音辨識中…',hearing:'收音中…',listening:idle,quiet:'沒收到聲音，請靠近麥克風'}
   write(pitchLabel,labels[status])
 }
 
@@ -182,8 +184,8 @@ function reconnectCall() {
 function callPrompt() {
   const repeat=matcher.ready
   const tip=el('tip')
-  write(tip.querySelector('strong'),repeat?'再說「嘿咩」起飛':'先說一次「嘿咩」')
-  write(tip.querySelector('span'),repeat?'每說一次，拍翅一下':'說完停一下，讓小鳥記住你的發音')
+  write(tip.querySelector('strong'),repeat?'再說「嘿咩」出發':'說「嘿咩」試飛')
+  write(tip.querySelector('span'),repeat?'已校準，每說一次拍翅一下':'第一聲先試飛，石柱會留在原地')
   show('resetCall',repeat)
 }
 
@@ -197,6 +199,7 @@ function localFrame(samples) {
   if(event==='hit')return heard(1)
   if(event==='learned') {
     messageUntil=0
+    callFlap(true)
     callPrompt()
   }
   if(event==='miss')return listenStatus('miss')
@@ -241,18 +244,21 @@ function heard(count) {
   listenStatus('listening')
   if(state==='ready')change('play')
   callsLeft+=count
-  if(flight.flapTime<=0)callFlap()
+  if(flight.flapTime<=0||flight.practiceY!==null)callFlap()
 }
 
-function callFlap() {
-  callsLeft--
-  flap(flight)
-  callUntil=flight.elapsed+.5
+function callFlap(practice=false) {
+  if(!practice)callsLeft--
+  flap(flight,practice)
+  write(el('callout'),practice?'試飛！':'嘿咩！')
+  callUntil=flight.elapsed+.6
+  if(listening)listenStatus('listening')
+  updateCallout()
   sound('flap')
 }
 
 function updateCallout() {
-  const visible=flight.elapsed<callUntil
+  const visible=flight.elapsed<callUntil&&(state==='play'||flight.practiceY!==null)
   show('callout',visible)
   el('pitchHud').classList.toggle('heard',visible)
   if(!visible)return
@@ -445,14 +451,16 @@ function step(t,dt) {
     write(el('count'),String(Math.ceil(count/.75)))
     if(count<=0)change('play')
   }
-  if(state!=='play')return
-  if(isCallMode()&&!listening)return
+  const warmup=state==='ready'&&isCallMode()
+  if(state!=='play'&&!warmup)return
+  if(isCallMode()&&!callMoving(flight,warmup,listening,callsLeft))return
   if(isCallMode()&&callsLeft>0&&flight.flapTime<=0)callFlap()
   const target=flight.mode==='voice'?input(t,center):null
   let remaining=dt
   while(remaining>0) {
     const step=Math.min(remaining,1/120)
     advance(flight,geo,step,target,gameEvent)
+    if(warmup&&flight.practiceY===null)break
     remaining-=step
   }
   if(isCallMode())updateCallout()
@@ -474,6 +482,9 @@ function frame(ms) {
 el('voice').onclick=()=>connect()
 el('heymie').onclick=heymieMenu
 el('resetCall').onclick=()=>{
+  endPractice(flight)
+  callUntil=0
+  updateCallout()
   matcher=createCallMatcher()
   messageUntil=0
   lastSignal=performance.now()

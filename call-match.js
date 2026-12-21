@@ -4,10 +4,11 @@
 export const frameSeconds = .016
 const size = 256
 const bands = 24
+const bandScale=(bands-1)/Math.log1p(100/11.2)
 const windowFn = Float64Array.from({length:size}, (_,i) => .54 - .46*Math.cos(2*Math.PI*i/(size-1)))
 const filters = Array.from({length:100}, (_,i) => {
   const angle = 2*Math.PI*(i+1)/size
-  const band = Math.log1p((i+1)/11.2) / Math.log1p(100/11.2) * (bands-1)
+  const band = Math.log1p((i+1)/11.2)*bandScale
   return {coefficient:2*Math.cos(angle), weight:2-2*Math.cos(angle), lo:Math.floor(band), mix:band%1}
 })
 const basis = Array.from({length:11}, (_,k) =>
@@ -44,7 +45,19 @@ function features(samples) {
   const bins=spectrum(x)
   const floor=Math.max(1e-12,Math.max(...bins)*.004)
   for (let i=0;i<bands;i++)bins[i]=Math.log(bins[i]+floor)
-  const values=basis.map(row=>row.reduce((sum,c,i)=>sum+c*bins[i],0))
+  return bins
+}
+
+// Shift on the same mel axis used by the filter bank, so a slightly higher
+// or lower repetition can be checked without changing its timing.
+function vector(bins,scale=1) {
+  const remap=i=>{
+    const x=Math.min(bands-1,Math.log1p(Math.expm1(i/bandScale)*scale)*bandScale)
+    const lo=Math.floor(x)
+    return bins[lo]+(bins[lo+1]-bins[lo])*(x-lo)
+  }
+  const warped=scale===1?bins:Array.from({length:bands},(_,i)=>remap(i))
+  const values=basis.map(row=>row.reduce((sum,c,i)=>sum+c*warped[i],0))
   const length=Math.hypot(...values)||1
   return values.map(v=>v/length)
 }
@@ -59,12 +72,13 @@ function distance(a,b) {
 // Penalize stretching so a sustained vowel cannot stand in for a whole call.
 function score(a,b) {
   const n=a.length, m=b.length
-  if(m<.60*n || m>1.72*n)return Infinity
+  if(m<.50*n || m>2*n)return Infinity
   let prev=new Float64Array(m+1).fill(Infinity)
   let row=new Float64Array(m+1)
-  prev[0]=0
+  // Up to 48 ms of the initial breath may be removed by microphone processing.
+  for(let i=0;i<=3;i++)prev[i]=i*.20
   for(let i=1;i<=n;i++) {
-    row[0]=Infinity
+    row[0]=i<=3?i*.20:Infinity
     for(let j=1;j<=m;j++) {
       const cost=distance(a[i-1],b[j-1])
       row[j]=cost+Math.min(prev[j-1]+cost,prev[j]+.06,row[j-1]+.06)
@@ -75,12 +89,12 @@ function score(a,b) {
   const x=mean(a.slice(Math.floor(n*.75)))
   const y=mean(b.slice(Math.floor(m*.75)))
   const vowel=1-(1-distance(x,y))/(Math.hypot(...x)*Math.hypot(...y)||1)
-  return prev[m]/(n+m)+.40*vowel
+  return prev[m]/(n+m)+.65*vowel
 }
 
 function phrase(frames,peak) {
   const threshold=.115*peak
-  return frames.filter(f=>f.level>=threshold).map(f=>f.vector)
+  return frames.filter(f=>f.level>=threshold).map(f=>f.bins)
 }
 
 function mean(seq) {
@@ -93,7 +107,7 @@ function variation(seq) {
 }
 
 export function createCallMatcher() {
-  let reference=null, second=null, limit=.09
+  let reference=null, second=null, limit=.11
   let frames=[], quiet=0, noise=.0006, recent=[]
   let peak=0
   function reset() {
@@ -102,20 +116,27 @@ export function createCallMatcher() {
     quiet=0
   }
   function evaluate() {
-    const seq=phrase(frames,peak)
+    const bins=phrase(frames,peak)
+    const seq=bins.map(x=>vector(x))
     if(seq.length<12||seq.length>85||variation(seq)<.065)return ''
     if(!reference) {
-      if(seq.length<14)return ''
+      if(seq.length<16)return ''
       reference=seq
       return 'learned'
     }
-    const d=score(reference,seq)
-    const cost=second?Math.min(d,score(second,seq)):d
+    let cost=score(reference,seq)
+    if(second)cost=Math.min(cost,score(second,seq))
+    if(cost>limit&&cost<.48) {
+      for(const scale of [.88,1.14]){
+        const nearby=bins.map(x=>vector(x,scale))
+        cost=Math.min(cost,score(reference,nearby)+.02)
+      }
+    }
     if(cost>limit+Math.min(.06,1.6*noise/peak))return ''
     // The first successful repeat tunes the tolerance for this voice.
     if(!second) {
       second=seq
-      limit=Math.min(.17, Math.max(.06,d*1.7+.02))
+      limit=Math.min(.17, Math.max(.08,cost*1.7+.02))
     }
     return 'hit'
   }
@@ -135,18 +156,17 @@ export function createCallMatcher() {
     let event=''
     if(active) {
       peak=Math.max(peak,level)
-      frames.push({level,vector:features(samples)})
+      frames.push({level,bins:features(samples)})
       quiet=0
     } else if(frames.length)quiet++
-    // A brief gap ends a match. Keep unmatched frames for up to 256 ms
-    // so the pause between 嘿 and 咩 does not split a slower call.
-    if(quiet===3&&reference)event=evaluate()
-    if(quiet>=16||frames.length>=105) {
-      if(!reference&&frames.length<105)event=evaluate()
-      if(!event&&frames.length>4)event='miss'
+    // Use the same short boundary when learning and playing. Waiting longer
+    // for the first call saved two consecutive commands as one template.
+    // Incomplete phrases can still span a 320 ms pause between syllables.
+    if(quiet===3)event=evaluate()
+    if(quiet>=20||frames.length>=105) {
+      if(frames.length>4)event='miss'
       reset()
-    }
-    if(event)reset()
+    } else if(event)reset()
     return {event,level,active}
   }
   return {push,reset,get ready(){return !!reference}}
