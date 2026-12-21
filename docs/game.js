@@ -1,5 +1,5 @@
 import {createListener} from './heymie.js?v=localcall2'
-import {createCallMatcher,frameSeconds} from './call-match.js?v=call4'
+import {createCallMatcher,frameSeconds} from './call-match.js?v=live5'
 import {createScreenLock} from './wake-lock.js'
 import {award,logo,heart,bird,note} from './art.js'
 import {sky,menuBird,paint} from './sky.js'
@@ -36,7 +36,7 @@ let soundOn=get('sound')!=='off'
 const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition
 const listener=createListener(Recognition,{status:listenStatus,calls:heard,fail:heymieError})
 let listening=false, callUntil=0, callsLeft=0
-let matcher=null, framesTimer=0, messageUntil=0
+let matcher=null, readCalls=null, framesTimer=0, messageUntil=0
 let lastAudioFrame=0, lastSignal=0
 const isCallMode=()=>flight?.mode==='heymie'
 const inCallGame=()=>isCallMode()&&['ready','play'].includes(state)
@@ -150,6 +150,7 @@ function browserMenu() {
 function stopListening() {
   endPractice(flight)
   clearInterval(framesTimer)
+  readCalls=null
   listener.stop()
   listening=false
   messageUntil=callsLeft=callUntil=0
@@ -191,12 +192,13 @@ function callPrompt() {
 
 function localFrame(samples) {
   if(!inCallGame()||document.hidden)return
-  const {level,active,event}=matcher.push(samples)
+  const {level,active,event,held}=matcher.push(samples)
   lastAudioFrame=performance.now()
   if(active)lastSignal=lastAudioFrame
   const volume=clamp(1+Math.log10(Math.max(.0001,level))*.34,0,1)
   el('levels').style.setProperty('--volume',Math.round(100*volume)+'%')
   if(event==='hit')return heard(1)
+  if(held)return
   if(event==='learned') {
     messageUntil=0
     callFlap(true)
@@ -220,7 +222,13 @@ function listenForTakeoff() {
   show('levels',true)
   lastSignal=lastAudioFrame=performance.now()
   listenStatus('listening')
-  framesTimer=setInterval(micFrames(frameSeconds,localFrame),20)
+  readCalls=micFrames(frameSeconds,localFrame)
+  // If animation frames stall while audio keeps arriving, keep the bird
+  // and the microphone on the same clock. Never run the game in the background.
+  framesTimer=setInterval(()=>{
+    const now=performance.now()
+    if(!document.hidden&&now-lastFrame*1000>32)drawFrame(now)
+  },20)
 }
 
 function heymieError(reason) {
@@ -466,9 +474,12 @@ function step(t,dt) {
   if(isCallMode())updateCallout()
   if(flight.lives===0)over()
 }
-function frame(ms) {
-  const t=ms*.001,dt=clamp(t-lastFrame,0,.068)
+function drawFrame(ms) {
+  const t=ms*.001
+  if(t<=lastFrame)return
+  const dt=clamp(t-lastFrame,0,.068)
   lastFrame=t
+  readCalls?.()
   step(t,dt)
   if(needsDraw||!dialog.open) {
     needsDraw=false
@@ -476,6 +487,9 @@ function frame(ms) {
     if(!flight)menuBird(ctx,width,height,t)
     else course(ctx,flight,geo,state==='play'?flight.elapsed:t,state==='play'?dt:0,state==='ready',flight.mode==='voice'?input(t,center):null)
   }
+}
+function frame(ms) {
+  drawFrame(ms)
   requestAnimationFrame(frame)
 }
 

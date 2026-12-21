@@ -101,3 +101,30 @@ test('A 352 ms pause between syllables is allowed, but a long break splits them'
   assert.deepEqual(feed(matcher,{gap:22,pause:3}),['hit'])
   assert.deepEqual(feed(matcher,{gap:30}),['miss','miss'])
 })
+
+test('A clear repeat fires during the last vowel, without waiting for silence',()=>{
+  const matcher=createCallMatcher()
+  assert.deepEqual(feed(matcher),['learned'])
+  assert.deepEqual(feed(matcher,{tones:pattern.slice(0,2),pause:0}),[])
+  assert.deepEqual(feed(matcher,{tones:pattern.slice(2),lead:0,pause:0}),['hit'])
+  // The tail and the final comparison must not flap again.
+  assert.deepEqual(feed(matcher,{tones:pattern.slice(-1),frames:5,lead:0,pause:3}),[])
+  assert.deepEqual(feed(matcher,{lead:0,pause:0}),['hit'])
+})
+
+test('Holding the same vowel across the length limit cannot repeat a flap',()=>{
+  const matcher=createCallMatcher()
+  feed(matcher)
+  feed(matcher)
+  assert.deepEqual(feed(matcher,{pause:0}),['hit'])
+  assert.deepEqual(feed(matcher,{tones:pattern.slice(-1),frames:115,lead:0}),[])
+  assert.deepEqual(feed(matcher),['hit'])
+})
+
+test('Pausing during a live match clears the latch but keeps calibration',()=>{
+  const matcher=createCallMatcher()
+  feed(matcher)
+  assert.deepEqual(feed(matcher,{pause:0}),['hit'])
+  matcher.reset()
+  assert.deepEqual(feed(matcher,{lead:0,pause:0}),['hit'])
+})
