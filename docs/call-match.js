@@ -115,6 +115,10 @@ export function createCallMatcher() {
     frames=[]
     quiet=0
   }
+  function bestScore(seq) {
+    const cost=score(reference,seq)
+    return second?Math.min(cost,score(second,seq)):cost
+  }
   function evaluate() {
     const bins=phrase(frames,peak)
     const seq=bins.map(x=>vector(x))
@@ -124,12 +128,14 @@ export function createCallMatcher() {
       reference=seq
       return 'learned'
     }
-    let cost=score(reference,seq)
-    if(second)cost=Math.min(cost,score(second,seq))
+    let cost=bestScore(seq)
+    // Check small pitch changes against both examples before rejecting a
+    // complete phrase. Leave the cutoff for unrelated sounds unchanged.
     if(cost>limit&&cost<.48) {
-      for(const scale of [.88,1.14]){
+      for(const scale of [.94,1.07,.88,1.14,.83,1.20]){
         const nearby=bins.map(x=>vector(x,scale))
-        cost=Math.min(cost,score(reference,nearby)+.02)
+        cost=Math.min(cost,bestScore(nearby)+.01)
+        if(second&&cost<=limit)break
       }
     }
     if(cost>limit+Math.min(.06,1.6*noise/peak))return ''
@@ -161,9 +167,9 @@ export function createCallMatcher() {
     } else if(frames.length)quiet++
     // Use the same short boundary when learning and playing. Waiting longer
     // for the first call saved two consecutive commands as one template.
-    // Incomplete phrases can still span a 320 ms pause between syllables.
+    // Hold incomplete phrases for 400 ms. Complete calls still fire after 48 ms.
     if(quiet===3)event=evaluate()
-    if(quiet>=20||frames.length>=105) {
+    if(quiet>=25||frames.length>=105) {
       if(frames.length>4)event='miss'
       reset()
     } else if(event)reset()

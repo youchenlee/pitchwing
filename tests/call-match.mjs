@@ -7,7 +7,7 @@ import {createCallMatcher,frameSeconds} from '../docs/call-match.js'
 const pattern=[[510,1810],[360,2150],[225,950],[320,2280],[560,2070]]
 const other=[[850,1370],[930,1430],[240,980],[790,1330],[870,1350]]
 
-function feed(matcher,{tones=pattern,rate=48000,amplitude=.08,frames=6,gap=0,pause=20,lead=20}={}) {
+function feed(matcher,{tones=pattern,rate=48000,amplitude=.08,frames=6,gap=0,pause=30,lead=20}={}) {
   const size=Math.round(frameSeconds*rate)
   const events=[]
   function send(samples) {
@@ -81,4 +81,23 @@ test('A faster repeat still matches after a slow first demonstration',()=>{
   const matcher=createCallMatcher()
   assert.deepEqual(feed(matcher,{frames:9}),['learned'])
   assert.deepEqual(feed(matcher,{frames:5}),['hit'])
+})
+
+test('Two identical calls still allow a slightly higher or lower repeat',()=>{
+  const matcher=createCallMatcher()
+  assert.deepEqual(feed(matcher),['learned'])
+  assert.deepEqual(feed(matcher),['hit'])
+  for(const scale of [1.06,.92]) {
+    const tones=pattern.map(pair=>pair.map(hz=>hz*scale))
+    assert.deepEqual(feed(matcher,{tones}),['hit'])
+    assert.deepEqual(feed(matcher,{tones:tones.slice(0,2)}),['miss'])
+    assert.deepEqual(feed(matcher,{tones:tones.slice(2)}),['miss'])
+  }
+})
+
+test('A 352 ms pause between syllables is allowed, but a long break splits them',()=>{
+  const matcher=createCallMatcher()
+  feed(matcher)
+  assert.deepEqual(feed(matcher,{gap:22,pause:3}),['hit'])
+  assert.deepEqual(feed(matcher,{gap:30}),['miss','miss'])
 })
