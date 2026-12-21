@@ -92,9 +92,11 @@ function score(a,b) {
   return prev[m]/(n+m)+.65*vowel
 }
 
-function phrase(frames,peak) {
-  const threshold=.115*peak
-  return frames.filter(f=>f.level>=threshold).map(f=>f.bins)
+// Keep both syllables for the live check, omitting at most 96 ms of release.
+// Calibration and the more permissive end-of-phrase check use the full call.
+function example(full) {
+  const release=Math.min(6,Math.floor(full.length*.18))
+  return {full,early:full.slice(0,-release)}
 }
 
 function mean(seq) {
@@ -109,31 +111,34 @@ function variation(seq) {
 export function createCallMatcher() {
   let reference=null, second=null, limit=.11
   let frames=[], quiet=0, noise=.0006, recent=[]
-  let peak=0
+  let peak=0, fired=false
   function reset() {
     peak=0
+    fired=false
     frames=[]
     quiet=0
   }
-  function bestScore(seq) {
-    const cost=score(reference,seq)
-    return second?Math.min(cost,score(second,seq)):cost
+  function bestScore(seq,part='full') {
+    const cost=score(reference[part],seq)
+    return second?Math.min(cost,score(second[part],seq)):cost
   }
-  function evaluate() {
-    const bins=phrase(frames,peak)
-    const seq=bins.map(x=>vector(x))
+  function evaluate(early=false) {
+    const voiced=frames.filter(f=>f.level>=.115*peak)
+    const seq=voiced.map(f=>f.vector)
     if(seq.length<12||seq.length>85||variation(seq)<.065)return ''
     if(!reference) {
       if(seq.length<16)return ''
-      reference=seq
+      reference=example(seq)
       return 'learned'
     }
+    // A live match must be much closer than one with a confirmed ending.
+    if(early)return bestScore(seq,'early')<.037||bestScore(seq)<.037?'hit':''
     let cost=bestScore(seq)
     // Check small pitch changes against both examples before rejecting a
     // complete phrase. Leave the cutoff for unrelated sounds unchanged.
     if(cost>limit&&cost<.48) {
       for(const scale of [.94,1.07,.88,1.14,.83,1.20]){
-        const nearby=bins.map(x=>vector(x,scale))
+        const nearby=voiced.map(f=>vector(f.bins,scale))
         cost=Math.min(cost,bestScore(nearby)+.01)
         if(second&&cost<=limit)break
       }
@@ -141,7 +146,7 @@ export function createCallMatcher() {
     if(cost>limit+Math.min(.06,1.6*noise/peak))return ''
     // The first successful repeat tunes the tolerance for this voice.
     if(!second) {
-      second=seq
+      second=example(seq)
       limit=Math.min(.17, Math.max(.08,cost*1.7+.02))
     }
     return 'hit'
@@ -156,24 +161,40 @@ export function createCallMatcher() {
     }
     return level>Math.max(.0018,noise*2.6,peak*.08)
   }
+  function listen(samples,level) {
+    quiet=0
+    if(fired&&(second||frames.length>=105))return ''
+    peak=Math.max(peak,level)
+    const bins=features(samples)
+    frames.push({level,bins,vector:vector(bins)})
+    if(fired||!reference||frames.length<12)return ''
+    const event=evaluate(true)
+    fired=event==='hit'
+    return event
+  }
+  function silence() {
+    if(!frames.length)return ''
+    quiet++
+    if(quiet!==3)return ''
+    // Learn the complete second example even if it already triggered mid-word.
+    const result=fired&&second?'':evaluate()
+    const event=fired?'':result
+    if(fired||result)reset()
+    return event
+  }
   function push(samples) {
-    const level=Math.sqrt(samples.reduce((sum,v)=>sum+v*v,0)/samples.length)
+    let sum=0
+    for(let i=0;i<samples.length;i++)sum+=samples[i]*samples[i]
+    const level=Math.sqrt(sum/samples.length)
     const active=accept(level)
-    let event=''
-    if(active) {
-      peak=Math.max(peak,level)
-      frames.push({level,bins:features(samples)})
-      quiet=0
-    } else if(frames.length)quiet++
-    // Use the same short boundary when learning and playing. Waiting longer
-    // for the first call saved two consecutive commands as one template.
-    // Hold incomplete phrases for 400 ms. Complete calls still fire after 48 ms.
-    if(quiet===3)event=evaluate()
-    if(quiet>=25||frames.length>=105) {
+    let event=active?listen(samples,level):silence()
+    // Allow a 400 ms gap inside an unfinished call. A sustained vowel after
+    // a hit stays latched until the next break, however long it lasts.
+    if(!fired&&(quiet>=25||frames.length>=105)) {
       if(frames.length>4)event='miss'
       reset()
-    } else if(event)reset()
-    return {event,level,active}
+    }
+    return {event,level,active,held:fired}
   }
   return {push,reset,get ready(){return !!reference}}
 }
