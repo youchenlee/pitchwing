@@ -24,6 +24,7 @@ export function nextGate(number,previous=.5) {
 }
 export function newFlight(mode) {
   const f={mode,y:.5,v:0,elapsed:0,progress:0,lives:3,score:0,chain:0,notes:0,
+    practiceY:null,calls:0,
     peak:0,passed:0,hitTime:0,flapTime:0,gates:[]}
   for(let i=0;i<12;i++) addGate(f)
   return f
@@ -32,12 +33,26 @@ function addGate(f) {
   const prev=f.gates.at(-1)
   f.gates.push(nextGate(prev?prev.index+1:0,prev?.y))
 }
-export function flap(f) {
+export function flap(f,practice=false) {
   f.flapTime=.2
   if(f.mode==='heymie') {
+    f.practiceY=practice?f.y:null
+    if(!practice)f.calls++
     // Add the same lift to an unfinished rise even if two words arrive together.
     f.v=-Math.hypot(Math.min(0,f.v),.81)
   } else f.v=-.426
+}
+// A browser can end its listening session immediately after reporting a
+// word. Finish the accepted rise and any queued flaps before waiting for it.
+export function callMoving(f,ready,listening,queued) {
+  if(ready)return f.practiceY!==null
+  return listening||queued>0||f.v<0||f.flapTime>0
+}
+export function endPractice(f) {
+  if(f?.practiceY==null)return
+  f.y=f.practiceY
+  f.practiceY=null
+  f.v=f.flapTime=0
 }
 function moveBird(f,dt,target) {
   if(f.mode==='voice') {
@@ -98,11 +113,16 @@ export function advance(f,g,dt,target,emit) {
   f.elapsed+=dt
   f.hitTime=Math.max(0,f.hitTime-dt)
   f.flapTime=Math.max(0,f.flapTime-dt)
+  moveBird(f,dt,target)
+  if(f.practiceY!==null) {
+    // Use the same lift as a scored flight, but keep the gates still.
+    if(f.y>=f.practiceY&&f.v>=0)endPractice(f)
+    return
+  }
   const speed=f.mode==='heymie'
     ? .43+Math.min(.12,f.progress*.004)
     : .52+Math.min(.225,f.progress*.007)
   f.progress+=dt*speed
-  moveBird(f,dt,target)
   for(const gate of f.gates) {
     if(gate.at-f.progress>.5) break
     checkGate(f,g,gate,emit)

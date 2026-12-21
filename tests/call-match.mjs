@@ -7,7 +7,7 @@ import {createCallMatcher,frameSeconds} from '../docs/call-match.js'
 const pattern=[[510,1810],[360,2150],[225,950],[320,2280],[560,2070]]
 const other=[[850,1370],[930,1430],[240,980],[790,1330],[870,1350]]
 
-function feed(matcher,{tones=pattern,rate=48000,amplitude=.08,frames=6,gap=0,pause=20}={}) {
+function feed(matcher,{tones=pattern,rate=48000,amplitude=.08,frames=6,gap=0,pause=20,lead=20}={}) {
   const size=Math.round(frameSeconds*rate)
   const events=[]
   function send(samples) {
@@ -15,7 +15,7 @@ function feed(matcher,{tones=pattern,rate=48000,amplitude=.08,frames=6,gap=0,pau
     if(event)events.push(event)
   }
   const silent=n=>{for(let i=0;i<n;i++)send(new Float32Array(size))}
-  silent(20)
+  silent(lead)
   for(const [i,[a,b]] of tones.entries()) {
     if(i===2)silent(gap)
     for(let j=0;j<frames;j++) {
@@ -65,4 +65,20 @@ test('Resetting on pause clears fragments without forgetting a calibrated call',
   matcher.reset()
   assert.ok(!feed(matcher,{tones:pattern.slice(2)}).includes('hit'))
   assert.deepEqual(feed(matcher),['hit'])
+})
+
+test('A short gap during calibration must not merge the first two commands',()=>{
+  for (const pause of [3,5,8,12,15]) {
+    const matcher=createCallMatcher()
+    const first=feed(matcher,{pause})
+    const next=feed(matcher,{lead:0})
+    assert.deepEqual([...first,...next],['learned','hit'])
+    assert.deepEqual(feed(matcher),['hit'])
+  }
+})
+
+test('A faster repeat still matches after a slow first demonstration',()=>{
+  const matcher=createCallMatcher()
+  assert.deepEqual(feed(matcher,{frames:9}),['learned'])
+  assert.deepEqual(feed(matcher,{frames:5}),['hit'])
 })
