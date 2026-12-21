@@ -34,7 +34,10 @@ function addGate(f) {
 }
 export function flap(f) {
   f.flapTime=.2
-  f.v=-.426
+  if(f.mode==='heymie') {
+    // Add the same lift to an unfinished rise even if two words arrive together.
+    f.v=-Math.hypot(Math.min(0,f.v),.81)
+  } else f.v=-.426
 }
 function moveBird(f,dt,target) {
   if(f.mode==='voice') {
@@ -44,7 +47,8 @@ function moveBird(f,dt,target) {
     f.v=(f.y-before)/dt
     return
   }
-  f.v=Math.min(.78,f.v+1.22*dt)
+  // A short upward pulse followed by a slow glide leaves time to speak again.
+  f.v=f.mode==='heymie' ? Math.min(.115,f.v+2.15*dt) : Math.min(.78,f.v+1.22*dt)
   f.y=clamp(f.y+f.v*dt,.065,.935)
   if(f.y<=.065||f.y>=.935) f.v=0
 }
@@ -94,7 +98,10 @@ export function advance(f,g,dt,target,emit) {
   f.elapsed+=dt
   f.hitTime=Math.max(0,f.hitTime-dt)
   f.flapTime=Math.max(0,f.flapTime-dt)
-  f.progress+=dt*(.52+Math.min(.225,f.progress*.007))
+  const speed=f.mode==='heymie'
+    ? .43+Math.min(.12,f.progress*.004)
+    : .52+Math.min(.225,f.progress*.007)
+  f.progress+=dt*speed
   moveBird(f,dt,target)
   for(const gate of f.gates) {
     if(gate.at-f.progress>.5) break

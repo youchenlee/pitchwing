@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#3523a9">
   <title>Pitchwing｜哼唱飛行</title>
-  <meta name="description" content="用哼唱的高低控制小鳥，穿越山谷石柱，收集音符，串起自己的旋律。也能用觸控或空白鍵飛行。">
+  <meta name="description" content="用哼唱的高低控制小鳥，穿越山谷石柱，收集音符，串起自己的旋律。也能說「嘿咩」、點畫面或按空白鍵拍翅。">
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=heymie1">
 </head>
 <body>
   <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="mic" viewBox="0 0 24 24"><path d="M10 1h5v2h2v10h-2v2h-5v-2H8V3h2ZM4 9h2v5h2v2h2v1h5v-1h2v-2h2V9h2v6h-2v2h-2v2h-3v2h4v2H7v-2h4v-2H8v-2H6v-2H4Z"/></symbol>
+    <symbol id="call" viewBox="0 0 26 24"><path fill-rule="evenodd" d="M4 2H22V4H25V17H22V19H11V21H8V23H5V19H3V17H1V4H4ZM6 9V12H9V9ZM12 9V12H15V9ZM18 9V12H21V9Z"/></symbol>
     <symbol id="pad" viewBox="0 0 28 24"><path fill-rule="evenodd" d="M5 4h18v2h2v3h1v4h1v7h-2v2h-4v-2h-2v-2H9v2H7v2H3v-2H1v-7h1V9h1V6h2Zm2 4v2H5v3h2v2h3v-2h2v-3h-2V8Zm9 3v3h3v-3Zm4-3v3h3V8Z"/></symbol>
     <symbol id="speaker" viewBox="0 0 24 24"><path d="M2 9h5V7h2V5h2V3h3v18h-3v-2H9v-2H7v-2H2ZM16 8h2v2h1v4h-1v2h-2ZM19 5h2v2h1v2h1v6h-1v2h-1v2h-2v-3h1V8h-1Z"/></symbol>
     <symbol id="silent" viewBox="0 0 24 24"><path d="M2 9h5V7h2V5h2V3h3v18h-3v-2H9v-2H7v-2H2ZM16 8h2v2h1v1h1v-1h1V8h2v3h-1v2h1v3h-2v-2h-1v-1h-1v1h-1v2h-2v-3h1v-2h-1Z"/></symbol>
@@ -36,10 +37,14 @@
       <div id="directions"><span>哼高音上升</span><i></i><span>哼低音下降</span></div>
       <div id="play">
         <button class="primary" id="voice"><svg><use href="#mic"/></svg>開始哼唱</button>
-        <button class="secondary" id="touch"><svg><use href="#pad"/></svg>觸控 / 鍵盤</button>
+        <div class="other-modes">
+          <button class="secondary" id="heymie"><svg><use href="#call"/></svg>嘿咩模式</button>
+          <button class="secondary" id="touch"><svg><use href="#pad"/></svg>觸控 / 鍵盤</button>
+        </div>
       </div>
     </section>
     <div id="pitchHud" class="hud" hidden><svg><use href="#mic"/></svg><span></span></div>
+    <div id="callout" hidden>嘿咩！</div>
     <div id="tip" hidden><strong>點一下起飛</strong><span>點畫面或按空白鍵拍翅</span></div>
     <div id="count" hidden></div>
     <dialog id="dialog" aria-labelledby="panelTitle">
@@ -49,6 +54,6 @@
       <div id="actions"></div>
     </dialog>
   </main>
-  <script type="module" src="game.js?v=baf8d9f8"></script>
+  <script type="module" src="game.js?v=heymie1"></script>
 </body>
 </html>

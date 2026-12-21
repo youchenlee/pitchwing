@@ -1,7 +1,8 @@
+import {createListener} from './heymie.js'
 import {createScreenLock} from './wake-lock.js'
 import {award,logo,heart,bird,note} from './art.js'
 import {sky,menuBird,paint} from './sky.js'
-import {clamp,geometry,newFlight,flap,advance,noteName} from './flight.js'
+import {clamp,geometry,newFlight,flap,advance,noteName} from './flight.js?v=heymie1'
 import {course,clearEffects,burst,popup} from './course.js'
 import {unlock,setSound,sound,micOn,micOff,micEnabled,readMic,input,calibrator} from './audio.js'
 
@@ -31,6 +32,11 @@ let state='home', flight=null, center=0, sample, count=0, previewAt=0, lastFrame
 let needsDraw=true, micTimer=0
 let practiceY=.5, previousBest=0, best=Number(get('best'))||0
 let soundOn=get('sound')!=='off'
+const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition
+const listener=createListener(Recognition,{status:listenStatus,calls:heard,fail:heymieError})
+let listening=false, callUntil=0, callsLeft=0
+const isCallMode=()=>flight?.mode==='heymie'
+const inCallGame=()=>isCallMode()&&['ready','play'].includes(state)
 function resize() {
   needsDraw=true
   width=canvas.width=scene.clientWidth
@@ -60,9 +66,10 @@ function change(next) {
   updateScreen()
   needsDraw=true
   clearInterval(micTimer)
-  const listening=['calibrate','practice'].includes(next)||
+  const readPitch=['calibrate','practice'].includes(next)||
     (flight?.mode==='voice'&&['count','play'].includes(next))
-  if(listening)micTimer=setInterval(()=>samplePitch(performance.now()/1000),30)
+  if(!inCallGame())stopListening()
+  if(readPitch)micTimer=setInterval(()=>samplePitch(performance.now()/1000),30)
   const flying=Boolean(flight)
   const home=state==='home'||state==='help'
   show('home',home)
@@ -73,7 +80,11 @@ function change(next) {
   show('pause',flying)
   show('tip',state==='ready')
   show('count',state==='count')
-  show('pitchHud',flying&&flight.mode==='voice'&&state!=='over')
+  show('pitchHud',inCallGame()||(flying&&flight.mode==='voice'&&state!=='over'))
+  if(next==='ready') {
+    write(el('tip').querySelector('strong'),isCallMode()?'說「嘿咩」起飛':'點一下起飛')
+    write(el('tip').querySelector('span'),isCallMode()?'每說一次，拍翅一下':'點畫面或按空白鍵拍翅')
+  }
   scene.classList.toggle('active',flying)
   write(el('record'),String(best))
   if(dialog.open)dialog.close()
@@ -106,6 +117,7 @@ function help() {
   change('help')
   const lines=[
     [svg('mic'),'哼唱飛行','用舒服的音高哼一秒。哼高音上升，低音下降，換氣時會緩緩往下飛。'],
+    [svg('call'),'嘿咩模式','說「嘿咩」拍翅一次，停下來就緩緩下降。點畫面和空白鍵不會拍翅。'],
     [svg('pad'),'觸控或鍵盤','點畫面或按空白鍵拍翅，放開就會下降。按 P 或 Esc 暫停。'],
     ['<span id="helpNote"></span>','穿過石柱，收集音符','穿過一對石柱得 1 分，同時吃到音符則得 3 分。撞到石柱會失去一顆心。'],
     ['<span id="helpHeart"></span>','連擊補心','每連續收集 5 個音符，補一顆心。滿心時額外得 5 分。']
@@ -113,6 +125,80 @@ function help() {
   panel('玩法說明',lines.map(([img,title,body])=>'<div class="help-line"><span>'+img+'</span><div><strong>'+title+'</strong>'+body+'</div></div>').join(''),[['知道了',home]])
   el('helpNote').append(copyIcon(note))
   el('helpHeart').append(copyIcon(heart))
+}
+
+function heymieMenu() {
+  if(!Recognition)return heymieError('unsupported')
+  change('heymieIntro')
+  panel('嘿咩模式','<div class="call-phrase">'+svg('call')+'嘿咩！</div>'+
+    '<p>說出「嘿咩」，小鳥就往上拍一下。<br>想飛高一點，就再說一次。</p>'+
+    '<small>這個模式使用瀏覽器的語音辨識，聲音可能會送至瀏覽器的服務商處理。</small>',
+    [[svg('mic')+'開始聆聽',()=>start('heymie')],['回主畫面',home]])
+}
+
+function stopListening() {
+  listener.stop()
+  listening=false
+  callsLeft=callUntil=0
+  show('callout',false)
+  el('pitchHud').classList.remove('heard')
+}
+
+function listenStatus(status) {
+  if(!inCallGame())return
+  listening=status==='listening'
+  write(pitchLabel,listening?'聆聽中 · 嘿咩':'啟動語音辨識中…')
+}
+
+function listenForTakeoff() {
+  unlock()
+  change('ready')
+  listenStatus('starting')
+  listener.start()
+}
+
+function heymieError(reason) {
+  const messages={
+    unsupported:'這個瀏覽器沒有語音辨識功能。請用支援語音辨識的瀏覽器開啟遊戲。',
+    'language-not-supported':'這個裝置目前無法辨識台灣華語。',
+    'not-allowed':'請在瀏覽器的網站設定中允許使用麥克風和語音辨識。',
+    'service-not-allowed':'瀏覽器已停用語音辨識服務。',
+    'audio-capture':'無法使用麥克風。請確認已連接麥克風，並關閉其他正在收音的程式。',
+    network:'語音辨識服務連線失敗。請檢查網路後再試。'
+  }
+  const unavailable=['unsupported','language-not-supported','service-not-allowed'].includes(reason)
+  change('speechError')
+  const buttons=unavailable?[['開始哼唱',()=>{flight=null;connect()}]]:[['重新聆聽',listenForTakeoff]]
+  buttons.push([svg('pad')+'觸控 / 鍵盤',touch],['回主畫面',home])
+  panel(unavailable?'無法使用嘿咩模式':'語音辨識中斷',
+    messages[reason]||'語音辨識已停止。請重新啟用麥克風。',buttons)
+}
+
+function heard(count) {
+  if(!inCallGame()||document.hidden)return
+  listening=true
+  if(state==='ready')change('play')
+  callsLeft+=count
+  if(flight.flapTime<=0)callFlap()
+}
+
+function callFlap() {
+  callsLeft--
+  flap(flight)
+  callUntil=flight.elapsed+.5
+  sound('flap')
+}
+
+function updateCallout() {
+  const visible=flight.elapsed<callUntil
+  show('callout',visible)
+  el('pitchHud').classList.toggle('heard',visible)
+  if(!visible)return
+  const bubble=el('callout')
+  const below=flight.y<.24
+  bubble.classList.toggle('below',below)
+  bubble.style.left=geo.x*height+'px'
+  bubble.style.top=(flight.y+(below?1:-1)*geo.size*.58)*height+'px'
 }
 
 function micProblem(error) {
@@ -202,6 +288,7 @@ function start(mode) {
   clearEffects()
   hud()
   document.activeElement?.blur()
+  if(mode==='heymie')return listenForTakeoff()
   if(mode==='touch'){
     change('ready')
     sound('start')
@@ -212,9 +299,18 @@ function pause() {
   const ready=state==='ready'
   if(flight.mode==='voice')micEnabled(false)
   change('pause')
-  const go=()=>{if(ready)change('ready');else resume()}
+  const go=()=>{
+    if(isCallMode())return listenForTakeoff()
+    if(ready)change('ready')
+    else resume()
+  }
   const controls=[['繼續飛行',go]]
-  if(flight.mode==='voice')controls.push(['改用觸控 / 鍵盤',()=>{micOff();flight.mode='touch';flight.v=0;resume()}])
+  if(flight.mode!=='touch')controls.push(['改用觸控 / 鍵盤',()=>{
+    micOff()
+    flight.mode='touch'
+    flight.v=0
+    resume()
+  }])
   controls.push(['回主畫面',home])
   panel('飛行暫停','目前得分 <b>'+flight.score+'</b>　收集音符 <b>'+flight.notes+'</b>',controls,go)
 }
@@ -236,7 +332,12 @@ function over() {
   const result='<div class="summary"><div class="result">'+flight.score+'</div>最佳紀錄　'+best+'</div>'
   const info=[['穿過石柱',flight.passed],['收集音符',flight.notes],['最高連擊',flight.peak]]
   const stats='<div class="stats">'+info.map(([label,n])=>'<span>'+label+'<b>'+n+'</b></span>').join('')+'</div>'
-  const retry=()=>{flight=null;voice?connect(()=>start('voice')):touch()}
+  const retry=()=>{
+    if(isCallMode())return start('heymie')
+    flight=null
+    if(voice)connect(()=>start('voice'))
+    else touch()
+  }
   const buttons=[['再飛一次',retry]]
   if(voice)buttons.push(['重新校準',()=>{flight=null;connect()}])
   buttons.push(['回主畫面',home])
@@ -276,6 +377,8 @@ function step(t,dt) {
     if(count<=0)change('play')
   }
   if(state!=='play')return
+  if(isCallMode()&&!listening)return
+  if(isCallMode()&&callsLeft>0&&flight.flapTime<=0)callFlap()
   const target=flight.mode==='voice'?input(t,center):null
   let remaining=dt
   while(remaining>0) {
@@ -283,6 +386,7 @@ function step(t,dt) {
     advance(flight,geo,step,target,gameEvent)
     remaining-=step
   }
+  if(isCallMode())updateCallout()
   if(flight.lives===0)over()
 }
 function frame(ms) {
@@ -299,6 +403,7 @@ function frame(ms) {
 }
 
 el('voice').onclick=()=>connect()
+el('heymie').onclick=heymieMenu
 el('touch').onclick=touch
 el('help').onclick=help
 el('pause').onclick=pause
