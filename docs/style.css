@@ -253,3 +253,23 @@ h2 {margin:0 0 20px;color:#ffe572;font-size:1.65rem;letter-spacing:.055em;text-s
 @media(max-width:350px){
   #play .other-modes .secondary {font-size:.875rem;gap:5px}
 }
+
+#levels {
+  display:block;width:46px;height:15px;border-radius:2px;
+  background:linear-gradient(to right,#88ffdf var(--volume,0%),#7463a1 var(--volume,0%));
+  mask:repeating-linear-gradient(to right,black 0 4px,transparent 4px 6px);
+}
+#resetCall {pointer-events:auto;margin:14px auto 0;width:133px;height:44px;font-size:1rem}
+#pitchHud {max-width:96vw}
+#pitchHud span {overflow:hidden;text-overflow:ellipsis}
+@media(max-width:400px){
+  #tip span {font-size:1rem}
+}
+@media(max-height:540px){
+  #tip:has(#resetCall:not([hidden])) {top:55%;line-height:1.3}
+  #tip:has(#resetCall:not([hidden])) span {display:none}
+  #resetCall {margin-top:6px}
+}
+@media(max-height:480px) and (min-width:600px){
+  #actions:has(button:nth-child(4)){grid-template-columns:1fr 1fr;grid-auto-flow:row}
+}

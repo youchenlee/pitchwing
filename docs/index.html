@@ -7,7 +7,7 @@
   <title>Pitchwing｜哼唱飛行</title>
   <meta name="description" content="用哼唱的高低控制小鳥，穿越山谷石柱，收集音符，串起自己的旋律。也能說「嘿咩」、點畫面或按空白鍵拍翅。">
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css?v=heymie1">
+  <link rel="stylesheet" href="style.css?v=localcall2">
 </head>
 <body>
   <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -43,9 +43,9 @@
         </div>
       </div>
     </section>
-    <div id="pitchHud" class="hud" hidden><svg><use href="#mic"/></svg><span></span></div>
+    <div id="pitchHud" class="hud" hidden><svg><use href="#mic"/></svg><i id="levels" hidden></i><span></span></div>
     <div id="callout" hidden>嘿咩！</div>
-    <div id="tip" hidden><strong>點一下起飛</strong><span>點畫面或按空白鍵拍翅</span></div>
+    <div id="tip" hidden><strong>點一下起飛</strong><span>點畫面或按空白鍵拍翅</span><button class="secondary" id="resetCall" hidden>重新校準</button></div>
     <div id="count" hidden></div>
     <dialog id="dialog" aria-labelledby="panelTitle">
       <button class="square" aria-label="關閉" id="close"><svg><use href="#x"/></svg></button>
@@ -54,6 +54,6 @@
       <div id="actions"></div>
     </dialog>
   </main>
-  <script type="module" src="game.js?v=heymie1"></script>
+  <script type="module" src="game.js?v=localcall2"></script>
 </body>
 </html>

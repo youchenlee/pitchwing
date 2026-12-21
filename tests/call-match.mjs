@@ -1,0 +1,68 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createCallMatcher,frameSeconds} from '../docs/call-match.js'
+
+// A synthetic two-syllable contour. Keep these tests independent of a speech
+// service, audio drivers, recordings and the user's microphone.
+const pattern=[[510,1810],[360,2150],[225,950],[320,2280],[560,2070]]
+const other=[[850,1370],[930,1430],[240,980],[790,1330],[870,1350]]
+
+function feed(matcher,{tones=pattern,rate=48000,amplitude=.08,frames=6,gap=0,pause=20}={}) {
+  const size=Math.round(frameSeconds*rate)
+  const events=[]
+  function send(samples) {
+    const {event}=matcher.push(samples)
+    if(event)events.push(event)
+  }
+  const silent=n=>{for(let i=0;i<n;i++)send(new Float32Array(size))}
+  silent(20)
+  for(const [i,[a,b]] of tones.entries()) {
+    if(i===2)silent(gap)
+    for(let j=0;j<frames;j++) {
+      send(Float32Array.from({length:size},(_,k)=>{
+        const t=(k+j*size)*Math.PI*2/rate
+        return amplitude*(Math.sin(t*a)+.45*Math.sin(t*b))
+      }))
+    }
+  }
+  silent(pause)
+  return events
+}
+
+for (const rate of [16000,44100,48000,96000]) {
+  test('Learn a call, then flap once per repeat at '+rate+' Hz',()=>{
+    const matcher=createCallMatcher()
+    assert.deepEqual(feed(matcher,{rate}),['learned'])
+    assert.ok(matcher.ready)
+    assert.deepEqual(feed(matcher,{rate,frames:5,amplitude:.025}),['hit'])
+    assert.deepEqual(feed(matcher,{rate,frames:8,gap:10}),['hit'])
+    assert.deepEqual(feed(matcher,{rate,frames:5,gap:4}),['hit'])
+  })
+}
+
+test('Silence, a single sustained sound and very short clicks do not calibrate',()=>{
+  const matcher=createCallMatcher()
+  feed(matcher,{amplitude:0})
+  feed(matcher,{tones:[[220,440]],frames:32})
+  feed(matcher,{frames:1})
+  assert.equal(matcher.ready,false)
+})
+
+test('A different call, a partial phrase and ambient sounds cannot lift the bird',()=>{
+  const matcher=createCallMatcher()
+  feed(matcher)
+  for(const tones of [other,pattern.slice(0,2),pattern.slice(2),[...pattern].reverse()]) {
+    assert.ok(!feed(matcher,{tones}).includes('hit'))
+  }
+  assert.deepEqual(feed(matcher),['hit'])
+  assert.deepEqual(feed(matcher,{amplitude:0}),[])
+})
+
+test('Resetting on pause clears fragments without forgetting a calibrated call',()=>{
+  const matcher=createCallMatcher()
+  feed(matcher)
+  feed(matcher,{tones:pattern.slice(0,2),pause:0})
+  matcher.reset()
+  assert.ok(!feed(matcher,{tones:pattern.slice(2)}).includes('hit'))
+  assert.deepEqual(feed(matcher),['hit'])
+})
