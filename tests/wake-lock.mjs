@@ -21,7 +21,7 @@ function setup(request = () => new Lock()) {
   return {sync, requests, changes}
 }
 
-for (const state of ['calibrate','practice','ready','count','play']) {
+for (const state of ['calibrate','practice','ready','count','play','songPlay']) {
   test('Hold one screen lock during visible ' + state, async () => {
     const lock = new Lock()
     const {sync, requests, changes} = setup(() => lock)
@@ -38,7 +38,7 @@ for (const state of ['calibrate','practice','ready','count','play']) {
 }
 
 test('Inactive states release the lock and do not request another', async () => {
-  for (const state of ['home','pause','over','help','problem','lost']) {
+  for (const state of ['home','pause','over','help','problem','lost','songIntro','songPause','songResult']) {
     const lock = new Lock()
     const {sync, requests, changes} = setup(() => lock)
     await sync('play', true)

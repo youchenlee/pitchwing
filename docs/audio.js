@@ -1,4 +1,4 @@
-import {detectPitch} from './pitch.js'
+import {detectPitch} from './pitch.js?v=stars1'
 import {middle,pitchY,semitones} from './flight.js'
 
 let context,analyser,source,samples,stream,request=0
@@ -11,8 +11,8 @@ export function unlock() {
 }
 export function setSound(enabled) {audible=enabled}
 
-function tone(hz,len,level,delay=0,end=hz) {
-  if(!audible||!context||context.state!=='running')return
+function tone(hz,len,level,delay=0,end=hz,preview=false) {
+  if((!audible&&!preview)||!context||context.state==='closed')return
   const osc=context.createOscillator(), vol=context.createGain()
   const time=context.currentTime+delay
   osc.type='triangle'
@@ -23,7 +23,11 @@ function tone(hz,len,level,delay=0,end=hz) {
   vol.gain.exponentialRampToValueAtTime(.00001,time+len)
   osc.connect(vol).connect(context.destination)
   osc.start(time);osc.stop(time+len+.01)
+  return osc
 }
+export const audioClock=()=>context.currentTime
+export const guideTone=(hz,duration,preview=false)=>tone(hz,duration,preview ? .12 : .23,0,hz,preview)
+export const tick=()=>tone(1540,.026,.075)
 const tune=[523.25,659.26,783.99,880,1046.5,880,783.99,659.26,587.33,783.99,987.77,1174.66]
 const cues={start:[440,554.37,659.26],end:[392,329.63,261.63,196],bonus:[784,988,1174.66,1568],on:[659,988],tap:[622]}
 export function sound(type,n=0) {
@@ -48,9 +52,10 @@ export function micEnabled(enabled) {
   stream?.getAudioTracks().forEach(track=>{track.enabled=enabled})
   resetVoice()
 }
-export async function micOn(lost, speech=false) {
+export async function micOn(lost, mode=false) {
   micOff()
   unlock()
+  const speech=mode===true
   if(!context||!navigator.mediaDevices?.getUserMedia)throw new Error('unavailable')
   const id=request
   const live=await navigator.mediaDevices.getUserMedia({
@@ -61,7 +66,8 @@ export async function micOn(lost, speech=false) {
   stream.getAudioTracks()[0].addEventListener('ended',()=>{if(id===request)lost()})
   source=context.createMediaStreamSource(stream)
   analyser=context.createAnalyser()
-  analyser.fftSize=speech?8192:(context.sampleRate>52000?4096:2048)
+  if(mode==='song')analyser.fftSize=context.sampleRate>52000?16384:8192
+  else analyser.fftSize=speech?8192:(context.sampleRate>52000?4096:2048)
   samples=new Float32Array(analyser.fftSize)
   source.connect(analyser)
   return true
@@ -81,7 +87,7 @@ export function micFrames(seconds,receive) {
     cursor=Math.max(cursor,now-samples.length)
     while(now-cursor>=stride) {
       const i=samples.length-(now-cursor)
-      receive(samples.subarray(i,i+stride))
+      receive(samples.subarray(i,i+stride),(cursor+stride/2)/rate,rate)
       cursor+=stride
     }
   }

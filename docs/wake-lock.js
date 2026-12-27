@@ -1,5 +1,5 @@
 // The browser may withdraw a screen lock at any time, including on low battery.
-const activeStates = new Set(['calibrate', 'practice', 'ready', 'count', 'play'])
+const activeStates = new Set(['calibrate', 'practice', 'ready', 'count', 'play','songPlay'])
 
 export function createScreenLock(api, onChange = () => {}) {
   let wanted = false
