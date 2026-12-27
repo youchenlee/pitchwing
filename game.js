@@ -1,11 +1,12 @@
 import {createListener} from './heymie.js?v=localcall2'
 import {createCallMatcher,frameSeconds} from './call-match.js?v=live5'
-import {createScreenLock} from './wake-lock.js'
+import {createScreenLock} from './wake-lock.js?v=stars1'
 import {award,logo,heart,bird,note} from './art.js'
 import {sky,menuBird,paint} from './sky.js'
 import {clamp,geometry,newFlight,flap,advance,callMoving,endPractice,noteName} from './flight.js?v=flap3'
 import {course,clearEffects,burst,popup} from './course.js'
-import {unlock,setSound,sound,micOn,micOff,micFrames,micEnabled,readMic,input,calibrator} from './audio.js?v=localcall2'
+import {unlock,setSound,sound,micOn,micOff,micFrames,micEnabled,readMic,input,calibrator} from './audio.js?v=stars1'
+import {createSongMode} from './song-mode.js?v=stars1'
 
 const el=id=>document.getElementById(id)
 const canvas=el('scene'),ctx=canvas.getContext('2d')
@@ -38,6 +39,7 @@ const listener=createListener(Recognition,{status:listenStatus,calls:heard,fail:
 let listening=false, callUntil=0, callsLeft=0
 let matcher=null, readCalls=null, framesTimer=0, messageUntil=0
 let lastAudioFrame=0, lastSignal=0
+const song=createSongMode({change,panel,home,get,save,svg,el,write})
 const isCallMode=()=>flight?.mode==='heymie'
 const inCallGame=()=>isCallMode()&&['ready','play'].includes(state)
 function resize() {
@@ -46,6 +48,7 @@ function resize() {
   height=canvas.height=scene.clientHeight
   ctx.imageSmoothingEnabled=false
   geo=geometry(width/height)
+  if(state==='songPlay')song.resize()
 }
 function soundUI() {
   setSound(soundOn)
@@ -73,14 +76,19 @@ function change(next) {
     (flight?.mode==='voice'&&['count','play'].includes(next))
   if(!inCallGame())stopListening()
   if(readPitch)micTimer=setInterval(()=>samplePitch(performance.now()/1000),30)
+  const singing=state==='songPlay'
+  if(singing)micTimer=setInterval(keepInSync,20)
+  scene.classList.toggle('singing',singing)
+  show('songScore',singing)
+  show('songPanel',singing)
   const flying=Boolean(flight)
   const home=state==='home'||state==='help'
   show('home',home)
   show('help',home)
-  show('best',!flying)
+  show('best',!flying&&!next.startsWith('song'))
   show('lives',flying)
   show('scorebar',flying)
-  show('pause',flying)
+  show('pause',flying||singing)
   show('tip',state==='ready')
   show('count',state==='count')
   show('pitchHud',inCallGame()||(flying&&flight.mode==='voice'&&state!=='over'))
@@ -92,7 +100,7 @@ function change(next) {
   scene.classList.toggle('active',flying)
   write(el('record'),String(best))
   if(dialog.open)dialog.close()
-  if(['play','ready','count'].includes(next))document.activeElement?.blur()
+  if(singing||['play','ready','count'].includes(next))document.activeElement?.blur()
 }
 function panel(title,content,actions,close=home) {
   write(el('panelTitle'),title)
@@ -112,6 +120,7 @@ function panel(title,content,actions,close=home) {
   el('actions').firstElementChild?.focus({preventScroll:true})
 }
 function home() {
+  song.stop()
   matcher=null
   flight=null
   micOff()
@@ -122,6 +131,7 @@ function help() {
   change('help')
   const lines=[
     [svg('mic'),'哼唱飛行','用舒服的音高哼一秒。哼高音上升，低音下降，換氣時會緩緩往下飛。'],
+    [svg('star'),'歌曲模式','跟著星星唱〈小星星〉。固定 C4 到 A4，唱準 40 個音就過關。'],
     [svg('call'),'嘿咩模式','第一聲「嘿咩」讓小鳥試飛，第二聲就出發。之後每說一次就拍翅一下。'],
     [svg('pad'),'觸控或鍵盤','點畫面或按空白鍵拍翅，放開就會下降。按 P 或 Esc 暫停。'],
     ['<span id="helpNote"></span>','穿過石柱，收集音符','穿過一對石柱得 1 分，同時吃到音符則得 3 分。撞到石柱會失去一顆心。'],
@@ -225,10 +235,11 @@ function listenForTakeoff() {
   readCalls=micFrames(frameSeconds,localFrame)
   // If animation frames stall while audio keeps arriving, keep the bird
   // and the microphone on the same clock. Never run the game in the background.
-  framesTimer=setInterval(()=>{
-    const now=performance.now()
-    if(!document.hidden&&now-lastFrame*1000>32)drawFrame(now)
-  },20)
+  framesTimer=setInterval(keepInSync,20)
+}
+function keepInSync() {
+  const now=performance.now()
+  if(!document.hidden&&now-lastFrame*1000>32)drawFrame(now)
 }
 
 function heymieError(reason) {
@@ -372,6 +383,7 @@ function start(mode) {
   }else resume()
 }
 function pause() {
+  if(state==='songPlay')return song.pause()
   if(!['play','count','ready'].includes(state))return
   const ready=state==='ready'
   if(flight.mode==='voice'||(isCallMode()&&matcher))micEnabled(false)
@@ -437,7 +449,7 @@ function press() {
 function keyboard(e) {
   if(e.repeat||e.metaKey||e.ctrlKey||e.altKey)return
   if(dialog.open) {
-    if(e.code==='KeyP'&&state==='pause')el('close').click()
+    if(e.code==='KeyP'&&['pause','songPause'].includes(state))el('close').click()
     return
   }
   if(e.code==='Escape'||e.code==='KeyP')return pause()
@@ -448,6 +460,7 @@ function keyboard(e) {
   press()
 }
 function step(t,dt) {
+  if(state==='songPlay')return song.step()
   if(matcher&&inCallGame()&&t*1000-lastAudioFrame>2500)return micProblem(null,true)
   if(messageUntil&&t*1000>=messageUntil) {
     messageUntil=0
@@ -484,7 +497,8 @@ function drawFrame(ms) {
   if(needsDraw||!dialog.open) {
     needsDraw=false
     sky(ctx,width,height,t)
-    if(!flight)menuBird(ctx,width,height,t)
+    if(state==='songPlay')song.draw(ctx,t,dt)
+    else if(!flight)menuBird(ctx,width,height,t)
     else course(ctx,flight,geo,state==='play'?flight.elapsed:t,state==='play'?dt:0,state==='ready',flight.mode==='voice'?input(t,center):null)
   }
 }
@@ -493,6 +507,7 @@ function frame(ms) {
   requestAnimationFrame(frame)
 }
 
+el('song').onclick=song.intro
 el('voice').onclick=()=>connect()
 el('heymie').onclick=heymieMenu
 el('resetCall').onclick=()=>{
@@ -511,7 +526,7 @@ el('audio').onclick=()=>{
   soundOn=!soundOn
   save('sound',soundOn?'on':'off')
   soundUI()
-  if(soundOn){unlock();sound('on')}
+  if(soundOn){unlock();if(state!=='songPlay')sound('on')}
   el('audio').blur()
 }
 scene.addEventListener('pointerdown',e=>{
@@ -521,7 +536,8 @@ scene.addEventListener('pointerdown',e=>{
 addEventListener('keydown',keyboard)
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden)return updateScreen()
-  if(['calibrate','practice','connecting'].includes(state))home()
+  if(state==='songIntro')return song.stopPreview()
+  if(['calibrate','practice','connecting','songConnecting'].includes(state))home()
   else pause()
 })
 addEventListener('focus',updateScreen)

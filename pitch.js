@@ -49,7 +49,7 @@ function peakHeight(i) {
 
 // Keep just the maximum in each positive lobe after the first zero
 // crossing. Tiny bumps from background noise otherwise look like notes.
-function period(last) {
+function period(last, threshold) {
   let count = 0;
   let strongest = 0;
   let pos = 0;
@@ -66,7 +66,7 @@ function period(last) {
 
   // Choose the earliest strong peak to avoid multiples of the period.
   let k = 0;
-  while (peakHeight(peaks[k]) < 0.93 * strongest) k++;
+  while (peakHeight(peaks[k]) < threshold * strongest) k++;
   const i = peaks[k];
   const w = Math.min(last - i, Math.max(1, Math.round(i / 36)));
   const a = correlation[i - w], b = correlation[i], c = correlation[i + w];
@@ -74,7 +74,7 @@ function period(last) {
 }
 
 /** Estimate a hummed note in Hz from AnalyserNode float time data. 0 = unvoiced. */
-export function detectPitch(samples, sampleRate) {
+export function detectPitch(samples, sampleRate, threshold=.93) {
   const stride = Math.max(1, Math.round(sampleRate / 12000));
   const rate = sampleRate / stride;
   const n = Math.min(frame.length, Math.floor(samples.length / stride));
@@ -83,7 +83,7 @@ export function detectPitch(samples, sampleRate) {
   if (energy < n * 0.002 ** 2) return 0;
   const last = Math.min(Math.ceil(rate / 65) + 1, Math.floor(n / 2));
   correlate(n, last, energy);
-  const lag = period(last);
+  const lag = period(last, threshold);
   const hz = lag ? rate / lag : 0;
   return hz >= 70 && hz <= 1100 ? hz : 0;
 }
