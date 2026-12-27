@@ -6,7 +6,7 @@ import {sky,menuBird,paint} from './sky.js'
 import {clamp,geometry,newFlight,flap,advance,callMoving,endPractice,noteName} from './flight.js?v=flap3'
 import {course,clearEffects,burst,popup} from './course.js'
 import {unlock,setSound,sound,micOn,micOff,micFrames,micEnabled,readMic,input,calibrator} from './audio.js?v=stars1'
-import {createSongMode} from './song-mode.js?v=stars1'
+import {createSongMode} from './song-mode.js?v=sight1'
 
 const el=id=>document.getElementById(id)
 const canvas=el('scene'),ctx=canvas.getContext('2d')
@@ -80,7 +80,9 @@ function change(next) {
   if(singing)micTimer=setInterval(keepInSync,20)
   scene.classList.toggle('singing',singing)
   show('songScore',singing)
-  show('songPanel',singing)
+  show('songPanel',singing&&!song.sight)
+  show('sightPanel',singing&&song.sight)
+  el('scene').setAttribute('aria-label',singing?'跟著節拍演唱':'穿越石柱，收集音符')
   const flying=Boolean(flight)
   const home=state==='home'||state==='help'
   show('home',home)
@@ -132,6 +134,7 @@ function help() {
   const lines=[
     [svg('mic'),'哼唱飛行','用舒服的音高哼一秒。哼高音上升，低音下降，換氣時會緩緩往下飛。'],
     [svg('star'),'歌曲模式','跟著星星唱〈小星星〉。固定 C4 到 A4，唱準 40 個音就過關。'],
+    [svg('staffIcon'),'視唱模式','先看五線譜。倒數四拍後唱出指標標記的音符，空心符頭唱兩拍。唱完可對照樂譜查看音準。'],
     [svg('call'),'嘿咩模式','第一聲「嘿咩」讓小鳥試飛，第二聲就出發。之後每說一次就拍翅一下。'],
     [svg('pad'),'觸控或鍵盤','點畫面或按空白鍵拍翅，放開就會下降。按 P 或 Esc 暫停。'],
     ['<span id="helpNote"></span>','穿過石柱，收集音符','穿過一對石柱得 1 分，同時吃到音符則得 3 分。撞到石柱會失去一顆心。'],
@@ -508,6 +511,7 @@ function frame(ms) {
 }
 
 el('song').onclick=song.intro
+el('sight').onclick=()=>song.sightIntro()
 el('voice').onclick=()=>connect()
 el('heymie').onclick=heymieMenu
 el('resetCall').onclick=()=>{
@@ -550,4 +554,5 @@ document.querySelector('link[rel=icon]').href=bird(0).toDataURL()
 resize()
 soundUI()
 home()
+if(new URLSearchParams(location.search).get("mode")==="sight")song.sightIntro()
 requestAnimationFrame(frame)
