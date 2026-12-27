@@ -205,8 +205,8 @@ h2 {margin:0 0 20px;color:#ffe572;font-size:1.65rem;letter-spacing:.055em;text-s
 #helpNote canvas,#helpHeart canvas {height:24px}
 @media(max-aspect-ratio:9/10){#try {background-image:url(dusk-tall.png);background-position:center 68%}}
 
-/* Alternate input modes share a single row on a phone. */
-.other-modes {display:flex;gap:clamp(9px,1.6vh,16px)}
+/* Two rows of alternate modes on a phone. */
+.other-modes {display:grid;grid-template-columns:1fr 1fr;gap:clamp(11px,1.65vh,19px) clamp(9px,1.6vh,16px)}
 #play .other-modes .secondary {
   padding-inline:.55em;gap:.42em;white-space:nowrap;
   width:min(44vw,clamp(149px,21vh,198px));
@@ -263,27 +263,33 @@ h2 {margin:0 0 20px;color:#ffe572;font-size:1.65rem;letter-spacing:.055em;text-s
 
 /* Song mode */
 #play {gap:clamp(11px,1.65vh,19px)}
-#play #song {
-  background:#285686;width:100%;max-width:none;
+#song,#sight {
+  background:#285686;
   box-shadow:0 4px var(--outline),0 8px #47144c47,inset 0 3px #63b9ca,inset 0 -5px #1f325d;
 }
-#song span {font-size:.86em;color:#fff093;padding-left:.65em;border-left:2px solid #92d1e199}
+#sight {background:#206179}
+#sight svg {color:#a1fff6}
 #song svg,#songScore svg {filter:drop-shadow(0 2px #993e4d)}
 #play #voice {width:100%;max-width:none}
 @media(max-height:590px) {
-  #play {top:63%;display:grid;grid-template-columns:1fr 1fr;gap:11px}
-  #play .other-modes {display:contents}
-  #play #voice,#play #song,#play .other-modes .secondary {
-    width:min(44vw,199px);height:clamp(38px,10.6vh,54px);
-    font-size:clamp(.875rem,min(4vw,3.7vh),1.125rem);border-radius:12px;gap:6px
-  }
   #directions {top:56.5%}
+  #play {top:62%;gap:10px}
+  #play #voice,#play .other-modes .secondary {height:clamp(38px,9.5vh,48px);border-radius:12px}
+  #play #voice {font-size:1.125rem}
 }
-@media(max-height:590px) and (max-width:410px){#song span {display:none}}
-@media(min-width:720px) and (max-height:420px) {
-  #play {top:72%;grid-template-columns:repeat(4,1fr)}
-  #play #voice,#play #song,#play .other-modes .secondary {width:min(23vw,210px);height:46px}
+@media(max-height:480px) {
+  #play {top:63%;grid-template-columns:1fr 1fr 1fr;gap:10px;align-items:center}
+  #play #voice {grid-row:span 2;height:100%;width:min(31vw,180px);flex-direction:column;gap:4px;font-size:1rem}
+  #play .other-modes {display:contents}
+  #play .other-modes .secondary {width:min(29.5vw,172px);font-size:clamp(.8125rem,2.55vw,1rem)}
+}
+@media(min-width:720px) and (max-height:480px) {
+  #play {top:72%;grid-template-columns:repeat(5,1fr)}
+  #play #voice,#play .other-modes .secondary {grid-row:auto;flex-direction:row;width:min(18vw,180px);height:46px;font-size:clamp(.875rem,2vw,1rem)}
   #directions {top:60%}
+}
+@media(max-height:480px) and (max-width:458px) {
+  #play .other-modes svg {display:none}
 }
 header .tools {margin-left:auto}
 #game.singing::after {opacity:1;background:linear-gradient(#21145d77,#43156459,#24125366)}
@@ -374,3 +380,83 @@ header .tools {margin-left:auto}
 #review .off {background:#842e59;color:#fff3c4}
 #content #review small {font-size:clamp(.6875rem,3vw,.8125rem)}
 @media(max-height:480px) {#review {margin-top:3px}}
+
+/* An engraved score stays readable over the animated sky. */
+dialog:has(.sight-tabs),dialog:has(.sight-review) {
+  width:min(510px,96vw);max-width:96vw;padding:21px clamp(13px,4vw,26px) 25px;
+}
+dialog:has(.sight-tabs) h2 {margin-bottom:13px}
+dialog:has(.sight-tabs) #actions {margin-top:16px}
+.sight-tabs,.sheet-tools,.score-footer,.score-heading,#beatDots,#singStatus {
+  display:flex;align-items:center;justify-content:space-between
+}
+.sight-tabs {padding:4px;background:#24164b;border-radius:12px;gap:4px}
+.sight-tabs button {flex:1;height:39px;border-radius:8px;font-size:1rem;color:#d9ccff;background:none}
+.sight-tabs button[aria-pressed=true] {color:#241644;background:#8df5e8;box-shadow:inset 0 -3px #4dbbbc}
+.sheet-info {color:#ded3ff;font-size:.925rem;margin:9px 0;letter-spacing:.03em}
+.sheet-tools {gap:9px;margin:10px 0}
+.sheet-tools button {height:40px;flex:1;background:#2d1c55;border-radius:10px;color:#a5fff4;font-size:.9375rem;gap:6px}
+.sheet-tools svg {width:18px;height:18px}
+.sight-hint {font-size:clamp(.8125rem,3.56vw,1rem);line-height:1.6}
+.paper {--paper:#fff9df;background:var(--paper);padding:4px 2%;box-shadow:inset 0 -4px #ebd6a6;border-radius:10px;color:#2c2141}
+.staff {display:block;width:100%;height:auto;shape-rendering:geometricPrecision}
+.staff .signature {font:900 26px Georgia,serif;letter-spacing:0}
+.staff .cursor {display:none}
+.staff .active .cursor {display:block;fill:#e6591e}
+.staff .cursor rect {fill:#ffd650;opacity:.75}
+.staff .active {color:#6e2a00}
+.staff .right {color:#007363}
+.staff .wrong {color:#b52548}
+.staff [data-note] text {font:800 10.8px ui-monospace,monospace;letter-spacing:0;fill:currentColor}
+.sight-review {margin-top:8px}
+.sight-review summary {color:#9affe9;cursor:pointer;padding:7px}
+.sight-review .paper {margin-top:9px}
+#sightPanel {
+  pointer-events:none;position:absolute;top:max(13vh,82px,calc(env(safe-area-inset-top) + 60px));
+  bottom:max(5vh,env(safe-area-inset-bottom));width:100%;display:grid;place-items:center;
+}
+.score-card {
+  background:linear-gradient(#44337e,#2b1e52);border:4px solid #251744;
+  border-radius:20px;box-shadow:inset 0 3px #9273c9,inset 0 -4px #3c2968,0 6px #21143f,0 16px 28px #24143955;
+  width:min(95vw,88vh,828px);padding:0 clamp(9px,1.5vw,18px);font-weight:800;
+  font-size:clamp(.95rem,2.4vh,1.25rem);font-variant-numeric:tabular-nums;
+}
+.score-heading,.score-footer {height:clamp(48px,7vh,68px);padding:0 2%;gap:4px}
+#scoreTitle {color:#ffe476;font-size:1.1em;letter-spacing:.07em}
+#tempo {color:#deceff;font-size:.9em}
+#beatText {color:#fff3b2;flex:1}
+#beatDots {gap:9px}
+#beatDots i {height:12px;width:12px;background:#7864ac;border:2px solid #211343;border-radius:4px}
+#beatDots .on {background:#ffdf50;transform:scale(1.4);box-shadow:0 0 10px #ffd76266}
+#singStatus {flex:1;justify-content:flex-end;gap:5px;color:#e0d5ff}
+#singStatus.voiced {color:#90ffef}
+#singStatus svg {width:1.05em}
+@media(max-height:700px) {
+  dialog:has(.sight-tabs) {width:min(95vw,445px);padding-block:14px 19px}
+  dialog:has(.sight-tabs) h2 {margin-bottom:7px;font-size:1.375rem}
+  dialog:has(.sight-tabs) #actions {margin-top:10px}
+  .sheet-info,.sheet-tools {margin:6px 0}
+  .sheet-tools button,.sight-tabs button {height:36px}
+  .sight-hint {font-size:.875rem}
+}
+@media(max-height:560px) and (min-width:520px) {
+  #sightPanel {top:max(60px,calc(env(safe-area-inset-top) + 50px));bottom:max(10px,env(safe-area-inset-bottom))}
+  .score-card {width:min(94vw,214vh,1100px)}
+  .score-heading,.score-footer {height:33px}
+  #staves,#excerpt {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding-inline:1%}
+  dialog:has(.sight-tabs) {width:min(94vw,720px);padding-block:10px 16px;max-height:calc(100dvh - 12px)}
+  dialog:has(.sight-tabs) h2 {display:none}
+  dialog:has(.sight-tabs) #content {display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;align-items:center}
+  .sheet-info {font-size:.8125rem;padding-right:24px}
+  #excerpt {grid-column:1/-1}
+  .sight-hint {font-size:.8125rem}
+  .sight-tabs button {height:32px;font-size:.9375rem}
+  .sheet-tools button {font-size:.8125rem}
+  dialog:has(.sight-tabs) #actions {margin-top:5px}
+  dialog:has(.sight-tabs) #actions button {max-width:340px}
+}
+@media(max-height:560px) and (max-width:519px){
+  .score-card {width:min(95vw,75vh)}
+  #sightPanel {top:60px;bottom:14px}
+  .score-heading,.score-footer {height:35px;font-size:.875rem}
+}

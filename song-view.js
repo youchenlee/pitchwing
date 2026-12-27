@@ -1,7 +1,7 @@
 import {bird,icon,twinkle} from './art.js'
 import {paint} from './sky.js'
 import {clamp} from './flight.js'
-import {LABELS,NOTES,intervals} from './song.js?v=stars1'
+import {LABELS,NOTES,intervals} from './song.js?v=sight1'
 
 const star=icon([
   '......#......','.....#y#.....','.....#w#.....','....#wyy#....',
@@ -83,4 +83,13 @@ export function drawSong(g,t,beat,index,results,height,correct,top,bottom) {
   const age=(beat-NOTES[index].start)*1.8
   if(results[index-1]?.hit&&age>=0&&age<1)sparkle(g,cursor,lane(NOTES[index-1].semitones),body,age)
   g.restore()
+}
+
+// In portrait orientation the bird marks each beat above the score.
+const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+export function conduct(g,t,beat,voiced,top) {
+  const size=Math.min(86,g.canvas.width*.2,(top-78)*.78)
+  if(size<36)return
+  const lift=reduced.matches?0:Math.abs(Math.sin(Math.PI*beat))*.24
+  paint(g,bird(reduced.matches?0:t,voiced),g.canvas.width/2,top-size*(.45+lift),size)
 }

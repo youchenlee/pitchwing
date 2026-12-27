@@ -1,11 +1,12 @@
-import {BEAT,NOTES,REQUIRED,TOLERANCE,DURATION,cents,targetHz,createRun,noteAt} from './song.js?v=stars1'
+import {TWINKLE,newSightScore,BEAT,NOTES,REQUIRED,TOLERANCE,cents,targetHz,createRun,noteAt} from './song.js?v=sight1'
+import {sightMenu,sightDisplay} from './sight-view.js?v=sight1'
+import {staffReview} from './staff.js?v=sight1'
 import {audioClock,micOn,micOff,micFrames,micEnabled,guideTone,tick,unlock,sound} from './audio.js?v=stars1'
 import {detectPitch} from './pitch.js?v=stars1'
 import {clamp,noteName} from './flight.js'
-import {drawSong} from './song-view.js?v=stars1'
+import {drawSong,conduct} from './song-view.js?v=sight1'
 
 const phraseStart=i=>i-i%7
-const bestKey='twinkleBest'
 function strip(node,index,results=[]) {
   const first=phraseStart(index)
   if(node.dataset.first!==String(first)) {
@@ -22,7 +23,10 @@ function strip(node,index,results=[]) {
   })
 }
 
-export function createSongMode({change,panel,home,get,save,svg,el,write}) {
+export function createSongMode(ui) {
+  const {change,panel,home,get,save,svg,el,write}=ui
+  let score=TWINKLE,sight=false,showStaff
+  const bestKey=()=>sight?(score===TWINKLE?'sightTwinkleBest':'sightBest'):'twinkleBest'
   let run,read,startAt,offset,lastBeat,previewTimer,osc,attempt=0
   let beat,index,hz,height,delta,top,bottom,lastResults
   function stopPreview() {
@@ -37,7 +41,8 @@ export function createSongMode({change,panel,home,get,save,svg,el,write}) {
   function stop() {
     attempt++
     stopPreview()
-    run=read=null
+    run=read=showStaff=null
+    sight=false
   }
   function preview() {
     if(previewTimer)return stopPreview()
@@ -52,9 +57,23 @@ export function createSongMode({change,panel,home,get,save,svg,el,write}) {
     }
     play(0)
   }
-  function intro() {
+  function sightIntro(exercise=newSightScore()) {
+    stopPreview()
+    sight=true
+    score=exercise
     change('songIntro')
-    const best=Number(get(bestKey))||0
+    sightMenu(ui,score,{choose:sightIntro,listen:listenKey,start})
+  }
+  function listenKey() {
+    unlock()
+    osc?.stop()
+    osc=guideTone(targetHz(score.notes[0]),1.2,true)
+  }
+  function intro() {
+    sight=false
+    score=TWINKLE
+    change('songIntro')
+    const best=Number(get(bestKey()))||0
     panel('小星星','<div class="song-key">固定 C 大調　C4 – A4　88 BPM</div>'+
       '<div id="preview" class="phrase-strip"></div>'+
       '<p>聽完起音，跟著星星哼唱。<br>每句最後一個音唱滿兩拍。</p>'+
@@ -65,7 +84,7 @@ export function createSongMode({change,panel,home,get,save,svg,el,write}) {
   }
   function start() {
     stopPreview()
-    run=createRun()
+    run=createRun(score)
     connect()
   }
   function lost() {
@@ -93,10 +112,10 @@ export function createSongMode({change,panel,home,get,save,svg,el,write}) {
     unlock()
     micEnabled(true)
     offset=run.restartNote()
-    startAt=audioClock()+4*BEAT-offset
-    lastBeat=Math.round(offset/BEAT)-4
+    startAt=audioClock()+4*score.beat-offset
+    lastBeat=Math.round(offset/score.beat)-4
     index=run.results.length
-    height=NOTES[index].semitones
+    height=score.notes[index].semitones
     hz=0
     lastResults=-1
     read=micFrames(.04,(samples,clock,rate)=>{
@@ -106,7 +125,9 @@ export function createSongMode({change,panel,home,get,save,svg,el,write}) {
       run.sample(time,hz)
     })
     change('songPlay')
-    osc=guideTone(targetHz(NOTES[index]),BEAT*1.6)
+    if(sight)showStaff=sightDisplay(ui,score)
+    if(sight&&index>0)tick()
+    else osc=guideTone(targetHz(score.notes[index]),score.beat*1.6)
     step()
     resize()
   }
@@ -114,7 +135,8 @@ export function createSongMode({change,panel,home,get,save,svg,el,write}) {
     osc?.stop()
     micEnabled(false)
     change('songPause')
-    panel('演唱暫停','<p>已唱準 <b>'+run.hits+'</b> 個音。<br>倒數四拍後，從 '+NOTES[run.results.length].label+' 繼續。</p>',
+    const from=sight?'標記處':' '+NOTES[run.results.length].label+' '
+    panel('演唱暫停','<p>已唱準 <b>'+run.hits+'</b> 個音。<br>倒數四拍後，從'+from+'繼續。</p>',
       [['繼續唱',resume],['從頭再唱',start],['回主畫面',home]],resume)
   }
   function breakdown(results) {
@@ -130,16 +152,20 @@ export function createSongMode({change,panel,home,get,save,svg,el,write}) {
   function finish() {
     micOff()
     const {hits,passed,results}=run.finish()
-    const best=Math.max(hits,Number(get(bestKey))||0)
-    save(bestKey,String(best))
+    const best=Math.max(hits,Number(get(bestKey()))||0)
+    save(bestKey(),String(best))
     change('songResult')
     sound(passed?'bonus':'end')
-    const summary='<div class="summary"><div class="result">'+hits+' / '+NOTES.length+'</div>'+
-      '過關門檻 '+REQUIRED+'　最佳紀錄 '+best+'</div>'
+    const summary='<div class="summary"><div class="result">'+hits+' / '+score.notes.length+'</div>'+
+      '過關門檻 '+score.required+'　最佳紀錄 '+best+'</div>'
     const reasons=[['高','偏高'],['低','偏低'],['短','太短或漏唱'],['飄','不穩']]
     const stats=reasons.map(([code,name])=>'<span>'+name+'<b>'+results.filter(r=>r.reason===code).length+'</b></span>').join('')
-    panel(passed?'小星星過關':'尚未過關',summary+'<div class="stats">'+stats+'</div>'+breakdown(results),
-      [['再唱一次',start],['回主畫面',home]])
+    const title=sight?'視唱過關':'小星星過關'
+    const actions=[['再唱一次',start]]
+    if(sight)actions.push([score===TWINKLE?'回到選曲':'換一題',()=>sightIntro(score===TWINKLE?score:undefined)])
+    actions.push(['回主畫面',home])
+    const review=sight?staffReview(score,results):breakdown(results)
+    panel(passed?title:'尚未過關',summary+'<div class="stats">'+stats+'</div>'+review,actions)
   }
   function tuner(note,count) {
     const correct=hz&&Math.abs(delta)<=TOLERANCE
@@ -159,31 +185,37 @@ export function createSongMode({change,panel,home,get,save,svg,el,write}) {
   function step() {
     read()
     const elapsed=audioClock()-startAt
-    if(elapsed>=DURATION)return finish()
-    beat=elapsed/BEAT
+    if(elapsed>=score.duration)return finish()
+    beat=elapsed/score.beat
     const now=Math.floor(beat)
     if(now>lastBeat){tick();lastBeat=now}
-    const next=noteAt(Math.max(Math.round(offset/BEAT),beat))
-    const count=Math.max(0,Math.ceil((offset-elapsed)/BEAT))
+    const next=noteAt(Math.max(Math.round(offset/score.beat),beat),score)
+    const count=Math.max(0,Math.ceil((offset-elapsed)/score.beat-1e-8))
+    write(el('hits'),run.hits+' / '+score.notes.length)
+    if(sight)return showStaff(beat,next,count,run.results,hz)
     const note=NOTES[next]
     delta=hz?cents(hz,targetHz(note)):0
     if(index!==next||lastResults!==run.results.length) {
       index=next
       lastResults=run.results.length
-      write(el('hits'),run.hits+' / '+NOTES.length)
       write(el('phrase'),'第 '+(Math.floor(index/7)+1)+' / 6 句')
       strip(el('sheet'),index,run.results)
     }
     tuner(note,count)
   }
   function resize() {
+    if(sight) {
+      top=el('sightPanel').firstElementChild.getBoundingClientRect().top
+      return
+    }
     top=el('sheet').getBoundingClientRect().bottom+8
     bottom=el('tuner').getBoundingClientRect().top-8
   }
   function draw(g,t,dt) {
+    if(sight)return conduct(g,t,beat,Boolean(hz),top)
     const target=hz?NOTES[index].semitones+delta/100:beat<offset/BEAT?NOTES[index].semitones:-1
     height+=(clamp(target,-1,10)-height)*(1-Math.exp(-dt*23))
     drawSong(g,t,beat,index,run.results,height,hz&&Math.abs(delta)<=TOLERANCE,top,bottom)
   }
-  return {intro,step,draw,pause,stop,stopPreview,resize}
+  return {intro,sightIntro,step,draw,pause,stop,stopPreview,resize,get sight(){return sight}}
 }
